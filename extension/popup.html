@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title data-i18n="extName">Quick Translator</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header class="topbar">
+    <img class="logo" src="icons/icon32.png" alt="">
+    <h1 data-i18n="extName">Quick Translator</h1>
+    <div class="recents" id="recents" role="toolbar" data-i18n-aria="recentLangs" aria-label="Recently used languages"></div>
+    <button class="icon-btn" id="btnDefault" title="Default languages" aria-label="Default languages">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>
+    </button>
+    <button class="icon-btn" id="btnGoogle" data-i18n-title="openGoogle" data-i18n-aria="openGoogle" title="Open in Google Translate" aria-label="Open in Google Translate">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg>
+    </button>
+  </header>
+
+  <div class="langbar">
+    <select id="from" data-i18n-title="sourceLang" data-i18n-aria="sourceLang" title="Source language" aria-label="Source language">
+      <option value="auto" data-i18n="detectLanguage">Detect language</option>
+    </select>
+    <button class="icon-btn" id="btnSwap" data-i18n-title="swap" data-i18n-aria="swap" title="Swap languages" aria-label="Swap languages">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h12m0 0-4-4m4 4-4 4M17 17H5m0 0 4-4m-4 4 4 4"/></svg>
+    </button>
+    <select id="to" data-i18n-title="targetLang" data-i18n-aria="targetLang" title="Target language" aria-label="Target language"></select>
+  </div>
+
+  <main class="panes">
+    <section class="pane">
+      <textarea id="src" dir="auto" spellcheck="true" data-i18n-placeholder="sourcePlaceholder" placeholder="Type or paste text" autofocus></textarea>
+      <div class="pane-foot">
+        <span class="hint" id="detected"></span>
+        <button class="icon-btn" id="btnClear" data-i18n-title="clear" data-i18n-aria="clear" title="Clear text" aria-label="Clear text" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </section>
+    <section class="pane result">
+      <div id="out" class="out empty" dir="auto" aria-live="polite" data-i18n="resultPlaceholder">Translation</div>
+      <div class="pane-foot">
+        <span class="hint" id="status"></span>
+        <button class="icon-btn" id="btnCopy" data-i18n-title="copy" data-i18n-aria="copy" title="Copy translation" aria-label="Copy translation" disabled>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>
+        </button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="credits" data-i18n="poweredBy">Translated by Google</footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>
