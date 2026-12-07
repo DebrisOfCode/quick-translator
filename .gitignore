@@ -1,0 +1,6 @@
+test-output/
+node_modules/
+*.log
+*.zip
+*.crx
+*.pem

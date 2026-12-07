@@ -1,0 +1,73 @@
+# Quick Translator
+
+A small **Microsoft Edge** extension (it should also work in other Chromium-based browsers, Chrome 116+)
+for translating text without leaving the page.
+
+- **Popup translator**: type or paste text on the left (the language is detected automatically) and read the
+  translation on the right, in your browser's language by default. It translates as you type; you can change
+  both languages, swap them, copy the result or open the same text in Google Translate.
+  A button next to the Google Translate one restores the default languages (*Detect language* → your
+  browser's language), and the last 10 language pairs you used appear beside it as buttons (e.g. `it-fr`)
+  to switch back with one click.
+- **“Show translation”**: select text on any page, right-click and choose *Show translation*. A small box with
+  the translation appears right above the selection (below it when there's no room), with the detected
+  language, a menu to change the target language, a copy button and an **×** to close it (Esc works too).
+  On pages where extensions can't add anything (browser pages, the extension store, PDFs), the translator
+  opens instead, with the selected text already filled in.
+- **Languages**: the interface is in English, Italian, Spanish, French and German; any other browser language
+  falls back to English. More than 130 languages can be translated.
+
+## Installation
+
+1. Download the zip of the latest version from [Releases](https://github.com/DebrisOfCode/quick-translator/releases)
+   and extract it (right-click → *Extract All…*) into a folder you'll keep: the browser loads the extension
+   from there. You can also clone this repository and use its `extension` folder.
+2. Open `edge://extensions` (in Chrome: `chrome://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and select the extracted folder (the one that contains `manifest.json`).
+4. Optional: pin **Quick Translator** to the toolbar from the extensions menu.
+
+To update, replace the files in that folder and press **Reload** on the extension's card.
+
+## Privacy
+
+Translations are made by **Google Translate**: the text you translate (and only that text) is sent to
+`translate.googleapis.com`. The extension has no access to the pages you visit until you choose
+*Show translation* (it uses the `activeTab` permission, valid only for that tab and that click). The chosen
+languages and the last text typed in the popup are stored in the browser's extension storage.
+
+| Permission | Used for |
+|---|---|
+| `contextMenus` | The *Show translation* entry when text is selected |
+| `activeTab`, `scripting` | Showing the translation box on the page you clicked, only when you ask for it |
+| `storage` | Remembering the languages and the last text |
+| `translate.googleapis.com` | Sending the text to translate |
+
+## Translations
+
+The interface texts live in `extension/_locales/<language>/messages.json` and are loaded with `chrome.i18n`;
+English (`en`) is the default and the fallback for missing languages and missing strings.
+
+To add a language, copy `extension/_locales/en/messages.json` to `extension/_locales/<code>/messages.json`
+(for example `pt_BR`), translate the `message` values and keep the placeholders (`$1`, `$2`).
+`npm run test:unit` checks that every language has the same keys and placeholders as English, and
+`npm run test:e2e` loads the extension in Edge with several interface languages.
+
+## Development
+
+Requirements: **Node.js 22+**; the end-to-end test also needs **Microsoft Edge** (set `EDGE_PATH` if it is not in
+the default Windows location) and `openssl`. There are no npm dependencies.
+
+```
+npm run test:unit   # text splitting, service responses, errors, languages, translations of the interface
+npm run test:e2e    # headless Edge with a simulated translation service: popup, page box, fallback, languages
+npm run icons       # regenerates the icons
+```
+
+## Disclaimer
+
+This project is not affiliated with Google or Microsoft. Translations are provided by Google Translate's public
+web endpoint, which may change or limit requests at any time.
+
+## License
+
+[MIT](LICENSE) © 2026 DebrisOfCode

@@ -1,0 +1,293 @@
+// End-to-end test in Microsoft Edge (headless, temporary profile) with Google Translate mocked by a
+// local HTTPS server: popup, popover above the selected text, popup fallback, languages.
+// In real use the popover is injected thanks to the temporary activeTab permission granted by clicking
+// the context menu; that click can't be simulated in headless mode, so the test uses a copy of the
+// extension with site access and calls the same click handler.
+// Usage: node tests/e2e.test.mjs <work-dir>   (requires Edge and openssl)
+import fs from 'node:fs';
+import path from 'node:path';
+import https from 'node:https';
+import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { CDP, targets, waitFor, wait, EXT_NAME_EXPR } from './cdp.mjs';
+import { readMessages } from './i18n-shim.mjs';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const SRC_EXT = path.resolve(here, '..', 'extension');
+const work = path.resolve(process.argv[2] || 'test-output');
+const EDGE = process.env.EDGE_PATH || 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
+const PORT = 8790;
+const CDP_PORT = 9350;
+fs.mkdirSync(work, { recursive: true });
+
+// Copy of the extension for the test (site access instead of activeTab)
+const EXT = path.join(work, 'ext-test');
+fs.rmSync(EXT, { recursive: true, force: true });
+fs.cpSync(SRC_EXT, EXT, { recursive: true });
+const manifest = JSON.parse(fs.readFileSync(path.join(EXT, 'manifest.json'), 'utf8'));
+manifest.host_permissions.push('<all_urls>');
+fs.writeFileSync(path.join(EXT, 'manifest.json'), JSON.stringify(manifest, null, 2));
+
+const checks = [];
+function check(name, ok, detail = '') {
+  checks.push({ name, ok: !!ok });
+  console.log(`${ok ? 'OK  ' : 'FAIL'} ${name}${detail ? ` — ${detail}` : ''}`);
+}
+
+// --------------------------------------------------------------- mock translation service
+const keyFile = path.join(work, 'key.pem');
+const certFile = path.join(work, 'cert.pem');
+if (!fs.existsSync(certFile)) {
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=translate.googleapis.com',
+    '-addext', 'subjectAltName=DNS:translate.googleapis.com,DNS:pages.test', '-keyout', keyFile, '-out', certFile], { stdio: 'ignore' });
+}
+const requests = [];
+const PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test page</title>
+<style>body{font:16px/1.5 sans-serif;margin:0;padding:8px 24px} #mid{margin-top:480px} .spacer{height:1400px}</style></head>
+<body><p id="top">Top of the page</p><p id="mid">Good morning everyone</p><div class="spacer"></div></body></html>`;
+const server = https.createServer({ key: fs.readFileSync(keyFile), cert: fs.readFileSync(certFile) }, (req, res) => {
+  const url = new URL(req.url, 'https://localhost');
+  if (url.pathname === '/page.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+    res.end(PAGE);
+    return;
+  }
+  if (url.pathname !== '/translate_a/single') {
+    res.writeHead(404);
+    res.end();
+    return;
+  }
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    const q = new URLSearchParams(body).get('q') || url.searchParams.get('q') || '';
+    const tl = url.searchParams.get('tl');
+    requests.push({ method: req.method, q, tl, sl: url.searchParams.get('sl') });
+    if (q.includes('RATE')) {
+      res.writeHead(429);
+      res.end();
+      return;
+    }
+    const src = q.startsWith('DE:') ? 'de' : 'en';
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ sentences: [{ trans: `${tl.toUpperCase()}: ${q}`, orig: q }], src }));
+  });
+});
+await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
+
+// --------------------------------------------------------------- Edge
+async function launch(lang) {
+  const profile = path.join(work, `profile-${lang}`);
+  fs.rmSync(profile, { recursive: true, force: true });
+  fs.mkdirSync(profile, { recursive: true });
+  const edge = spawn(EDGE, [
+    '--headless=new', `--user-data-dir=${profile}`, `--remote-debugging-port=${CDP_PORT}`,
+    `--load-extension=${EXT}`, `--disable-extensions-except=${EXT}`,
+    `--host-resolver-rules=MAP translate.googleapis.com 127.0.0.1:${PORT},MAP pages.test 127.0.0.1:${PORT}`,
+    '--ignore-certificate-errors', '--disable-quic', `--lang=${lang}`, '--no-first-run', '--no-default-browser-check', 'about:blank',
+  ], { stdio: 'ignore' });
+  await waitFor(() => fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then((r) => r.ok), { label: 'Edge startup' });
+  const browser = await CDP.connect((await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json()).webSocketDebuggerUrl);
+  const errors = [];
+  browser.on('Runtime.exceptionThrown', (p, sid) => errors.push(`[${sid ? 'page' : 'browser'}] ${p.exceptionDetails.exception ? p.exceptionDetails.exception.description : p.exceptionDetails.text}`));
+  const close = async () => {
+    try { await browser.send('Browser.close'); } catch { /* already closed */ }
+    await new Promise((r) => { edge.once('exit', r); setTimeout(r, 5000); });
+    try { edge.kill(); } catch { /* already closed */ }
+  };
+  return { browser, errors, close };
+}
+
+async function findSw(name) {
+  return waitFor(async () => {
+    for (const tg of (await targets(CDP_PORT)).filter((x) => x.type === 'service_worker')) {
+      const c = await CDP.connect(tg.webSocketDebuggerUrl);
+      if (await c.eval(EXT_NAME_EXPR).catch(() => '') === name) return { tg, c, extId: new URL(tg.url).host };
+      c.close();
+    }
+    return null;
+  }, { label: 'extension service worker' });
+}
+
+async function openTab(browser, url, errors) {
+  const { targetId } = await browser.send('Target.createTarget', { url });
+  const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
+  await browser.send('Runtime.enable', {}, sessionId);
+  // Waits for the requested page (not the tab's initial about:blank) and, for the popup, for the languages to load
+  const expr = `location.href.startsWith(${JSON.stringify(url)}) && document.readyState === 'complete'
+    && (!location.pathname.endsWith('/popup.html') || document.getElementById('to').options.length > 0)`;
+  await waitFor(() => browser.eval(expr, sessionId), { label: url });
+  return { targetId, sessionId };
+}
+
+const typeInto = (browser, sid, text) => browser.eval(`(() => { const s = document.getElementById('src'); s.value = ${JSON.stringify(text)}; s.dispatchEvent(new Event('input')); return true; })()`, sid);
+const outText = (browser, sid) => browser.eval(`({ text: document.getElementById('out').textContent, cls: document.getElementById('out').className, detected: document.getElementById('detected').textContent })`, sid);
+const setSelect = (browser, sid, id, value) => browser.eval(`(() => { const s = document.getElementById(${JSON.stringify(id)}); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event('change')); return true; })()`, sid);
+
+/** Selects the paragraph and returns its text. */
+const selectParagraph = (browser, sid, id) => browser.eval(`(() => {
+  const p = document.getElementById(${JSON.stringify(id)});
+  p.scrollIntoView({ block: ${JSON.stringify(id === 'top' ? 'start' : 'center')} });
+  const r = document.createRange(); r.selectNodeContents(p);
+  const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+  return p.textContent;
+})()`, sid);
+const popoverState = (browser, sid, id) => browser.eval(`(() => {
+  const h = document.querySelector('[data-quick-translator]');
+  if (!h) return { open: false };
+  const root = h.shadowRoot; const body = root.querySelector('.body');
+  const hr = h.getBoundingClientRect(); const pr = document.getElementById(${JSON.stringify(id)}).getBoundingClientRect();
+  return { open: true, loading: body.classList.contains('loading'), body: body.textContent, src: root.querySelector('.src').textContent,
+    to: root.querySelector('.to').value, foot: root.querySelector('.foot').textContent, close: root.querySelector('.close').title,
+    above: hr.bottom <= pr.top + 1, below: hr.top >= pr.bottom - 1, inView: hr.left >= 0 && hr.right <= innerWidth };
+})()`, sid);
+
+// --------------------------------------------------------------- full run in Italian
+{
+  const lang = 'it';
+  const M = readMessages(lang);
+  const { browser, errors, close } = await launch(lang);
+  try {
+    const sw = await findSw(M.extName.message);
+    check('Extension loaded', true, `${M.extName.message}, id ${sw.extId}`);
+    const menu = await waitFor(() => sw.c.eval(`chrome.contextMenus.update('qt-show-translation', {}).then(() => true, () => false)`), { label: 'menu' }).catch(() => false);
+    check('"Show translation" item in the context menu (only with selected text)', menu);
+
+    // --- popup
+    const pop = await openTab(browser, `chrome-extension://${sw.extId}/popup.html`, errors);
+    const init = await browser.eval(`({ from: document.getElementById('from').value, fromLabel: document.getElementById('from').selectedOptions[0].textContent,
+      to: document.getElementById('to').value, toLabel: document.getElementById('to').selectedOptions[0].textContent, ph: document.getElementById('src').placeholder })`, pop.sessionId);
+    check('Popup: "Detect language" on the left, browser language on the right', init.from === 'auto' && init.fromLabel === M.detectLanguage.message && init.to === 'it' && init.toLabel === 'Italiano',
+      `${init.fromLabel} → ${init.toLabel} · "${init.ph}"`);
+    await typeInto(browser, pop.sessionId, 'Hello world');
+    let out = await waitFor(async () => { const o = await outText(browser, pop.sessionId); return o.text === 'IT: Hello world' ? o : null; }, { label: 'translation in popup' });
+    check('Translates while typing, detected language shown', out.detected === 'Rilevata: Inglese', `${out.text} · ${out.detected}`);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 680, height: 420, deviceScaleFactor: 1, mobile: false }, pop.sessionId);
+    await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, pop.sessionId);
+    await wait(200);
+    fs.writeFileSync(path.join(work, 'popup.png'), Buffer.from((await browser.send('Page.captureScreenshot', { format: 'png' }, pop.sessionId)).data, 'base64'));
+    check('POST request with sl=auto and tl=it', requests.some((r) => r.method === 'POST' && r.sl === 'auto' && r.tl === 'it' && r.q === 'Hello world'));
+    await setSelect(browser, pop.sessionId, 'to', 'de');
+    out = await waitFor(async () => { const o = await outText(browser, pop.sessionId); return o.text === 'DE: Hello world' ? o : null; }, { label: 'language change' });
+    const saved = await browser.eval(`chrome.storage.local.get('to').then((s) => s.to)`, pop.sessionId);
+    check('Target language change (remembered)', saved === 'de', out.text);
+    await browser.eval(`document.getElementById('btnSwap').click()`, pop.sessionId);
+    const swapped = await waitFor(async () => {
+      const s = await browser.eval(`({ from: document.getElementById('from').value, to: document.getElementById('to').value, src: document.getElementById('src').value, out: document.getElementById('out').textContent })`, pop.sessionId);
+      return s.out === 'EN: DE: Hello world' ? s : null;
+    }, { label: 'swap' });
+    check('Swap languages (and texts)', swapped.from === 'de' && swapped.to === 'en' && swapped.src === 'DE: Hello world', `${swapped.from} → ${swapped.to}`);
+    await setSelect(browser, pop.sessionId, 'from', 'auto');
+    await setSelect(browser, pop.sessionId, 'to', 'it');
+    await typeInto(browser, pop.sessionId, 'RATE limit test');
+    out = await waitFor(async () => { const o = await outText(browser, pop.sessionId); return o.cls.includes('error') ? o : null; }, { label: 'error' });
+    check('Service error shown in Italian', out.text === M.errRateLimit.message, out.text);
+    // --- default languages and recently used pairs
+    const chips = () => browser.eval(`[...document.querySelectorAll('#recents .chip')].map((c) => c.textContent)`, pop.sessionId);
+    const pairNow = () => browser.eval(`document.getElementById('from').value + '>' + document.getElementById('to').value`, pop.sessionId);
+    const waitOut = (prefix) => waitFor(async () => { const o = await outText(browser, pop.sessionId); return o.text.startsWith(prefix) ? o : null; }, { label: prefix });
+    await setSelect(browser, pop.sessionId, 'from', 'it');
+    await setSelect(browser, pop.sessionId, 'to', 'fr');
+    await typeInto(browser, pop.sessionId, 'Hello everyone');
+    await waitOut('FR: Hello');
+    await browser.eval(`document.getElementById('btnDefault').click()`, pop.sessionId);
+    await waitOut('IT: Hello');
+    let c = await chips();
+    const defTitle = await browser.eval(`document.getElementById('btnDefault').title`, pop.sessionId);
+    check('"Default languages" button: back to Detect language → Italian', (await pairNow()) === 'auto>it' && await browser.eval(`document.getElementById('btnDefault').disabled`, pop.sessionId), defTitle);
+    check('After the change, the "it-fr" chip appears', c[0] === 'it-fr', c.join(' '));
+    await browser.eval(`[...document.querySelectorAll('#recents .chip')].find((x) => x.textContent === 'it-fr').click()`, pop.sessionId);
+    await waitOut('FR: Hello');
+    c = await chips();
+    check('The "it-fr" chip restores Italian → French (and is hidden while that pair is active)', (await pairNow()) === 'it>fr' && !c.includes('it-fr'), c.join(' '));
+    for (const l of ['de', 'es', 'pt', 'ru', 'ja', 'ko', 'nl', 'pl', 'sv', 'tr', 'el', 'cs']) {
+      await setSelect(browser, pop.sessionId, 'to', l);
+      await waitOut(`${l.toUpperCase()}: Hello`);
+    }
+    c = await chips();
+    check('At most 10 recent pairs, most recent first', c.length === 10 && c[0] === 'it-el' && !c.includes('it-cs'), c.join(' '));
+    await browser.eval('location.reload()', pop.sessionId);
+    await waitFor(() => browser.eval(`document.readyState === 'complete' && document.querySelectorAll('#recents .chip').length > 0`, pop.sessionId), { label: 'popup reload' });
+    const c2 = await chips();
+    check('Recent pairs remembered on reopening', c2.join() === c.join(), `${c2.length} chips`);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 680, height: 420, deviceScaleFactor: 1, mobile: false }, pop.sessionId);
+    await wait(300);
+    fs.writeFileSync(path.join(work, 'popup-recents.png'), Buffer.from((await browser.send('Page.captureScreenshot', { format: 'png' }, pop.sessionId)).data, 'base64'));
+    await browser.eval(`document.getElementById('btnDefault').click()`, pop.sessionId);
+
+    await typeInto(browser, pop.sessionId, '');
+    await browser.send('Target.closeTarget', { targetId: pop.targetId });
+
+    // --- popover above the selected text
+    const page = await openTab(browser, 'https://pages.test/page.html', errors);
+    const tabId = await waitFor(() => sw.c.eval(`chrome.tabs.query({}).then((ts) => (ts.find((x) => (x.url || '').includes('pages.test/page.html')) || {}).id)`), { label: 'tab' });
+    const sel = await selectParagraph(browser, page.sessionId, 'mid');
+    const how = await sw.c.eval(`__quickTranslatorMenuClick({ menuItemId: 'qt-show-translation', selectionText: ${JSON.stringify(sel)}, frameId: 0 }, { id: ${tabId} })`);
+    let pv = await waitFor(async () => { const s = await popoverState(browser, page.sessionId, 'mid'); return s.open && !s.loading ? s : null; }, { label: 'popover' });
+    check('"Show translation": popover with the translation above the selected text', how === 'popover' && pv.body === 'IT: Good morning everyone' && pv.above && pv.inView,
+      `${pv.src} → ${pv.to}: ${pv.body}`);
+    check('Popover: detected language, credits and X button', pv.src === 'Inglese' && pv.foot === M.poweredBy.message && pv.close === M.close.message);
+    fs.writeFileSync(path.join(work, 'popover.png'), Buffer.from((await browser.send('Page.captureScreenshot', { format: 'png' }, page.sessionId)).data, 'base64'));
+    await browser.eval(`(() => { const s = document.querySelector('[data-quick-translator]').shadowRoot.querySelector('.to'); s.value = 'fr'; s.dispatchEvent(new Event('change')); return true; })()`, page.sessionId);
+    pv = await waitFor(async () => { const s = await popoverState(browser, page.sessionId, 'mid'); return s.body === 'FR: Good morning everyone' ? s : null; }, { label: 'language in popover' });
+    check('Target language changed from the popover', pv.to === 'fr');
+    await browser.eval(`document.querySelector('[data-quick-translator]').shadowRoot.querySelector('.close').click()`, page.sessionId);
+    pv = await popoverState(browser, page.sessionId, 'mid');
+    check('The popover closes with the X', !pv.open);
+    await sw.c.eval(`chrome.storage.local.set({ to: 'it' })`);
+    // text at the top of the page: the popover goes below; Esc closes it
+    const selTop = await selectParagraph(browser, page.sessionId, 'top');
+    await sw.c.eval(`__quickTranslatorMenuClick({ menuItemId: 'qt-show-translation', selectionText: ${JSON.stringify(selTop)}, frameId: 0 }, { id: ${tabId} })`);
+    pv = await waitFor(async () => { const s = await popoverState(browser, page.sessionId, 'top'); return s.open && !s.loading ? s : null; }, { label: 'popover at top' });
+    check('With no room above, the popover goes below the selection', pv.below && pv.body === 'IT: Top of the page');
+    await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page.sessionId);
+    await wait(200);
+    check('The popover also closes with Esc', !(await popoverState(browser, page.sessionId, 'top')).open);
+
+    // --- page where the popover can't be injected: the translator opens with the text
+    await browser.send('Target.createTarget', { url: 'edge://version' });
+    // Internal page URLs aren't visible to the extension: it's the newly opened active tab
+    await wait(500);
+    const internalTab = await waitFor(() => sw.c.eval(`chrome.tabs.query({ active: true, lastFocusedWindow: true }).then(([x]) => x && !(x.url || '').includes('pages.test') ? x.id : null)`), { label: 'internal page' });
+    const before = new Set((await targets(CDP_PORT)).map((x) => x.id));
+    const how2 = await sw.c.eval(`__quickTranslatorMenuClick({ menuItemId: 'qt-show-translation', selectionText: 'Hello everyone', frameId: 0 }, { id: ${internalTab} })`);
+    const popupTarget = await waitFor(async () => (await targets(CDP_PORT)).find((x) => !before.has(x.id) && x.url.includes('/popup.html')), { label: 'translator opened' });
+    const { sessionId: p2 } = await browser.send('Target.attachToTarget', { targetId: popupTarget.id, flatten: true });
+    const r2 = await waitFor(async () => {
+      const s = await browser.eval(`({ src: document.getElementById('src').value, out: document.getElementById('out').textContent })`, p2);
+      return s.out === 'IT: Hello everyone' ? s : null;
+    }, { label: 'text in translator' });
+    check('Protected pages: the translator opens with the text already filled in and translated', r2.src === 'Hello everyone', `${how2}: ${r2.out}`);
+    check('No JavaScript errors', errors.length === 0, errors.slice(0, 3).join(' / '));
+  } catch (e) {
+    check('Italian test run', false, e.message);
+  } finally {
+    await close();
+  }
+}
+
+// --------------------------------------------------------------- other UI languages
+// Edge language -> expected UI translation (English if missing) and default target language
+for (const [lang, locale, target] of [['en-US', 'en', 'en'], ['es', 'es', 'es'], ['fr', 'fr', 'fr'], ['de', 'de', 'de'], ['ja', 'en', 'ja'], ['pt-BR', 'en', 'pt']]) {
+  const M = readMessages(locale);
+  const { browser, close } = await launch(lang);
+  try {
+    const sw = await findSw(M.extName.message);
+    const pop = await openTab(browser, `chrome-extension://${sw.extId}/popup.html`, []);
+    const s = await browser.eval(`({ title: document.title, auto: document.getElementById('from').options[0].textContent, to: document.getElementById('to').value, ph: document.getElementById('src').placeholder, lang: document.documentElement.lang })`, pop.sessionId);
+    await typeInto(browser, pop.sessionId, 'Hello world');
+    const out = await waitFor(async () => { const o = await outText(browser, pop.sessionId); return o.text.endsWith(': Hello world') ? o : null; }, { label: 'translation' });
+    check(`[${lang}] UI in "${locale}", target language "${target}"`, s.title === M.extName.message && s.auto === M.detectLanguage.message
+      && s.ph === M.sourcePlaceholder.message && s.lang === locale && s.to === target && out.text === `${target.toUpperCase()}: Hello world`,
+    `${s.auto} → ${s.to} · ${out.text}`);
+  } catch (e) {
+    check(`[${lang}] run`, false, e.message);
+  } finally {
+    await close();
+  }
+}
+
+server.close();
+const failed = checks.filter((c) => !c.ok).length;
+console.log(failed ? `\n${failed} check(s) failed` : '\nAll checks passed');
+process.exit(failed ? 1 : 0);

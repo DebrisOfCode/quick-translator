@@ -1,0 +1,23 @@
+{
+  "name": "quick-translator",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Microsoft Edge / Chromium extension: translate text in the popup or right-click a selection to see its translation on the page.",
+  "license": "MIT",
+  "author": "DebrisOfCode",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/DebrisOfCode/quick-translator.git"
+  },
+  "homepage": "https://github.com/DebrisOfCode/quick-translator#readme",
+  "bugs": "https://github.com/DebrisOfCode/quick-translator/issues",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "icons": "node tools/make-icons.mjs",
+    "test:unit": "node --test tests/unit.test.mjs",
+    "test:e2e": "node tests/e2e.test.mjs test-output"
+  }
+}
