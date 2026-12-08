@@ -24,5 +24,20 @@
   "errNetwork": {"message": "No se ha podido conectar con el servicio de traducción. Comprueba la conexión y vuelve a intentarlo."},
   "errRateLimit": {"message": "Demasiadas solicitudes al servicio de traducción: espera un momento y vuelve a intentarlo."},
   "errService": {"message": "El servicio de traducción ha devuelto un error ($1)."},
-  "errTooLong": {"message": "El texto es demasiado largo (máximo $1 caracteres)."}
+  "errTooLong": {"message": "El texto es demasiado largo (máximo $1 caracteres)."},
+  "voiceStart": {"message": "Dictado por voz ($1)"},
+  "voiceStop": {"message": "Detener el dictado por voz"},
+  "voiceListening": {"message": "Escuchando… habla ahora"},
+  "voiceNoSpeech": {"message": "No se ha detectado ninguna voz"},
+  "voiceNoMic": {"message": "No se ha encontrado ningún micrófono"},
+  "voiceNetwork": {"message": "No se puede acceder al servicio de reconocimiento de voz"},
+  "voiceLangUnsupported": {"message": "El dictado por voz no está disponible para $1"},
+  "voiceError": {"message": "Dictado por voz interrumpido ($1)"},
+  "micTitle": {"message": "Acceso al micrófono"},
+  "micIntro": {"message": "Traductor rápido usa el micrófono solo para el dictado por voz, y solo mientras el botón del micrófono está activado. Permite el acceso cuando el navegador lo solicite."},
+  "micAllow": {"message": "Permitir el micrófono"},
+  "micWaiting": {"message": "Esperando tu respuesta a la solicitud del navegador…"},
+  "micGranted": {"message": "Micrófono listo. Puedes cerrar esta pestaña: abre el traductor y pulsa el botón del micrófono para hablar."},
+  "micDenied": {"message": "El acceso al micrófono está bloqueado para esta extensión. Permítelo en la configuración del sitio y vuelve a intentarlo."},
+  "micSettings": {"message": "Abrir la configuración del sitio"}
 }

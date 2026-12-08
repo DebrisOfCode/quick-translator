@@ -1,7 +1,7 @@
 // Popup: source text on the left (language auto-detected), translation into the browser's UI
-// language on the right. Translates as you type.
+// language on the right. Translates as you type, or as you speak (voice typing).
 import { translate, errorText, googleTranslateUrl } from './lib/translate.js';
-import { languageList, languageName, targetFor, normalizeLang } from './lib/languages.js';
+import { languageList, languageName, targetFor, normalizeLang, speechLang } from './lib/languages.js';
 import { t, i18nReady, localizePage } from './lib/i18n.js';
 
 const $ = (id) => document.getElementById(id);
@@ -18,7 +18,14 @@ function setOut(text, cls = '') {
 
 function updateDetected() {
   const auto = state.from === 'auto';
-  $('detected').textContent = auto && state.detected ? t('detected', languageName(state.detected, ui)) : '';
+  const hint = $('detected');
+  if (voice.rec || voice.message) {
+    hint.textContent = voice.rec ? t('voiceListening') : voice.message;
+    hint.classList.add('voice');
+  } else {
+    hint.textContent = auto && state.detected ? t('detected', languageName(state.detected, ui)) : '';
+    hint.classList.remove('voice');
+  }
   $('btnSwap').disabled = auto && !state.detected;
 }
 
@@ -65,6 +72,7 @@ function renderRecents() {
  */
 function setPair(from, to, { remember = false, translateNow = true } = {}) {
   if (from === state.from && to === state.to) return;
+  stopVoice();
   if (state.pairUsed || remember) rememberPair({ from: state.from, to: state.to });
   state.from = from;
   state.to = to;
@@ -73,6 +81,7 @@ function setPair(from, to, { remember = false, translateNow = true } = {}) {
   $('to').value = to;
   savePrefs();
   renderRecents();
+  updateMic();
   if (translateNow) run();
 }
 
@@ -116,6 +125,99 @@ async function run() {
   updateDetected();
 }
 
+// ------------------------------------------------------------------ voice typing
+// Speech recognition is provided by the browser (in Chrome it uses Google's speech service). The spoken
+// text is written into the source box and translated like typed text.
+
+const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
+const VOICE_ERRORS = { 'no-speech': 'voiceNoSpeech', 'audio-capture': 'voiceNoMic', network: 'voiceNetwork', 'service-not-allowed': 'voiceNetwork' };
+const voice = { rec: null, base: '', message: '', error: '', timer: 0 };
+
+/** Language spoken: the source language, else the detected one, else the browser's language. */
+const voiceLanguage = () => (state.from === 'auto' ? state.detected : state.from) || targetFor(ui);
+
+function updateMic() {
+  const btn = $('btnMic');
+  const on = !!voice.rec;
+  btn.classList.toggle('listening', on);
+  btn.setAttribute('aria-pressed', String(on));
+  btn.title = on ? t('voiceStop') : t('voiceStart', languageName(voiceLanguage(), ui));
+  btn.setAttribute('aria-label', btn.title);
+}
+
+function voiceMessage(text) {
+  clearTimeout(voice.timer);
+  voice.message = text;
+  updateDetected();
+  if (text) voice.timer = setTimeout(() => voiceMessage(''), 4000);
+}
+
+async function micPermission() {
+  try { return (await navigator.permissions.query({ name: 'microphone' })).state; } catch { return 'prompt'; }
+}
+
+/**
+ * The popup can't show the browser's permission prompt, so an extension tab asks for microphone access
+ * once; when it is granted, the translator reopens and starts listening.
+ */
+function askMicPermission() {
+  chrome.storage.session.set({ voiceAfterGrant: Date.now() }).catch(() => {});
+  chrome.tabs.create({ url: chrome.runtime.getURL('mic.html') });
+}
+
+async function startVoice() {
+  if (voice.rec || !Recognition) return;
+  if (await micPermission() !== 'granted') {
+    askMicPermission();
+    return;
+  }
+  const rec = new Recognition();
+  rec.lang = speechLang(voiceLanguage(), ui);
+  rec.continuous = true;
+  rec.interimResults = true;
+  const current = $('src').value;
+  voice.base = current && !/\s$/.test(current) ? `${current} ` : current;
+  voice.error = '';
+  rec.onresult = (e) => {
+    let final = '';
+    let interim = '';
+    for (const r of e.results) {
+      if (r.isFinal) final += r[0].transcript;
+      else interim += r[0].transcript;
+    }
+    const src = $('src');
+    src.value = voice.base + final + interim;
+    src.scrollTop = src.scrollHeight;
+    schedule(300);
+  };
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed') askMicPermission();
+    else if (e.error === 'language-not-supported') voice.error = t('voiceLangUnsupported', languageName(voiceLanguage(), ui));
+    else if (e.error !== 'aborted') voice.error = VOICE_ERRORS[e.error] ? t(VOICE_ERRORS[e.error]) : t('voiceError', e.error);
+  };
+  rec.onend = () => {
+    if (voice.rec !== rec) return;
+    voice.rec = null;
+    updateMic();
+    voiceMessage(voice.error);
+    run();
+  };
+  voice.rec = rec;
+  voiceMessage('');
+  updateMic();
+  try {
+    rec.start();
+  } catch {
+    voice.rec = null;
+    updateMic();
+    updateDetected();
+  }
+}
+
+function stopVoice() {
+  if (voice.rec) voice.rec.stop();
+}
+
 function schedule(ms = 400) {
   clearTimeout(state.timer);
   $('btnClear').hidden = !$('src').value;
@@ -123,7 +225,10 @@ function schedule(ms = 400) {
 }
 
 function bind() {
-  $('src').addEventListener('input', () => schedule());
+  $('src').addEventListener('input', () => {
+    stopVoice(); // typing takes over from voice typing
+    schedule();
+  });
   $('src').addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
       e.preventDefault();
@@ -145,7 +250,9 @@ function bind() {
     e.preventDefault();
     $('recents').scrollLeft += e.deltaY;
   }, { passive: false });
+  $('btnMic').addEventListener('click', () => (voice.rec ? stopVoice() : startVoice()));
   $('btnClear').addEventListener('click', () => {
+    stopVoice();
     $('src').value = '';
     run();
     $('src').focus();
@@ -185,13 +292,21 @@ async function init() {
   if (pending) await chrome.storage.session.remove('pending');
   const text = pending || lastText || '';
   $('src').value = text;
+  $('btnMic').hidden = !Recognition;
   bind();
   renderRecents();
+  updateMic();
   updateDetected();
   setOut(t('resultPlaceholder'), 'empty');
   if (text.trim()) run();
   else $('btnClear').hidden = true;
   $('src').focus();
+  // Microphone access just granted from the extension tab: start listening right away
+  const { voiceAfterGrant } = await chrome.storage.session.get('voiceAfterGrant');
+  if (voiceAfterGrant) {
+    await chrome.storage.session.remove('voiceAfterGrant');
+    if (Date.now() - voiceAfterGrant < 5 * 60 * 1000 && Recognition && await micPermission() === 'granted') startVoice();
+  }
 }
 
 init();

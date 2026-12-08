@@ -1,6 +1,6 @@
 {
   "name": "quick-translator",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "description": "Microsoft Edge / Chromium extension: translate text in the popup or right-click a selection to see its translation on the page.",
   "license": "MIT",

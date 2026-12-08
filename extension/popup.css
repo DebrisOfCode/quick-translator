@@ -110,6 +110,17 @@ textarea:focus { outline: none; }
 .out.loading { font-style: italic; }
 .out.error { color: var(--err); font-size: 13.5px; }
 .pane-foot { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px 4px 2px 12px; }
+/* with the microphone button first, the footer starts closer to the edge */
+.pane-foot:has(> .mic:not([hidden])) { padding-left: 4px; }
+/* voice typing in progress: red button with a pulsing ring */
+.icon-btn.mic.listening { background: var(--err); color: var(--bg); animation: mic-pulse 1.4s ease-out infinite; }
+.icon-btn.mic.listening:hover { background: var(--err); color: var(--bg); }
+@keyframes mic-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--err) 55%, transparent); }
+  100% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--err) 0%, transparent); }
+}
+@media (prefers-reduced-motion: reduce) { .icon-btn.mic.listening { animation: none; } }
+.hint.voice { color: var(--err); }
 .hint { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .credits { padding: 0 12px 8px; color: var(--muted); font-size: 11px; text-align: right; }

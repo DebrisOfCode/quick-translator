@@ -1,5 +1,6 @@
 // End-to-end test in Microsoft Edge (headless, temporary profile) with Google Translate mocked by a
-// local HTTPS server: popup, popover above the selected text, popup fallback, languages.
+// local HTTPS server: popup, voice typing (simulated speech recognition and microphone), popover above the
+// selected text, popup fallback, languages.
 // In real use the popover is injected thanks to the temporary activeTab permission granted by clicking
 // the context menu; that click can't be simulated in headless mode, so the test uses a copy of the
 // extension with site access and calls the same click handler.
@@ -76,15 +77,15 @@ const server = https.createServer({ key: fs.readFileSync(keyFile), cert: fs.read
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
 // --------------------------------------------------------------- Edge
-async function launch(lang) {
-  const profile = path.join(work, `profile-${lang}`);
+async function launch(lang, extraArgs = []) {
+  const profile = path.join(work, `profile-${lang}${extraArgs.length ? '-extra' : ''}`);
   fs.rmSync(profile, { recursive: true, force: true });
   fs.mkdirSync(profile, { recursive: true });
   const edge = spawn(EDGE, [
     '--headless=new', `--user-data-dir=${profile}`, `--remote-debugging-port=${CDP_PORT}`,
     `--load-extension=${EXT}`, `--disable-extensions-except=${EXT}`,
     `--host-resolver-rules=MAP translate.googleapis.com 127.0.0.1:${PORT},MAP pages.test 127.0.0.1:${PORT}`,
-    '--ignore-certificate-errors', '--disable-quic', `--lang=${lang}`, '--no-first-run', '--no-default-browser-check', 'about:blank',
+    '--ignore-certificate-errors', '--disable-quic', `--lang=${lang}`, '--no-first-run', '--no-default-browser-check', ...extraArgs, 'about:blank',
   ], { stdio: 'ignore' });
   await waitFor(() => fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then((r) => r.ok), { label: 'Edge startup' });
   const browser = await CDP.connect((await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json()).webSocketDebuggerUrl);
@@ -119,6 +120,43 @@ async function openTab(browser, url, errors) {
   await waitFor(() => browser.eval(expr, sessionId), { label: url });
   return { targetId, sessionId };
 }
+
+/** Opens the popup with a simulated SpeechRecognition (real recognition needs a microphone and a network service). */
+const FAKE_SPEECH = `(() => {
+  class FakeRecognition {
+    constructor() { this.lang = ''; this.continuous = false; this.interimResults = false; }
+    start() {
+      window.__speech = { lang: this.lang, continuous: this.continuous, interim: this.interimResults, starts: ((window.__speech || {}).starts || 0) + 1 };
+      if (window.__speechMode === 'no-speech') {
+        setTimeout(() => { this.onerror({ error: 'no-speech' }); this.onend(); }, 50);
+        return;
+      }
+      const result = (text, isFinal) => Object.assign([{ transcript: text }], { isFinal });
+      setTimeout(() => this.onresult({ results: [result('Good', false)] }), 50);
+      setTimeout(() => this.onresult({ results: [result('Good morning', true)] }), 150);
+    }
+    stop() { setTimeout(() => this.onend(), 20); }
+    abort() { this.stop(); }
+  }
+  window.SpeechRecognition = FakeRecognition;
+  window.webkitSpeechRecognition = FakeRecognition;
+})();`;
+
+async function openPopupWithFakeSpeech(browser, extId) {
+  const { targetId } = await browser.send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await browser.send('Target.attachToTarget', { targetId, flatten: true });
+  await browser.send('Runtime.enable', {}, sessionId);
+  await browser.send('Page.enable', {}, sessionId);
+  await browser.send('Page.addScriptToEvaluateOnNewDocument', { source: FAKE_SPEECH }, sessionId);
+  const url = `chrome-extension://${extId}/popup.html`;
+  await browser.send('Page.navigate', { url }, sessionId);
+  await waitFor(() => browser.eval(`location.href.startsWith(${JSON.stringify(url)}) && document.readyState === 'complete' && document.getElementById('to').options.length > 0`, sessionId), { label: 'popup' });
+  return { targetId, sessionId };
+}
+
+const micState = (browser, sid) => browser.eval(`({ hidden: document.getElementById('btnMic').hidden, on: document.getElementById('btnMic').classList.contains('listening'),
+  pressed: document.getElementById('btnMic').getAttribute('aria-pressed'), title: document.getElementById('btnMic').title, hint: document.getElementById('detected').textContent,
+  src: document.getElementById('src').value, out: document.getElementById('out').textContent, speech: window.__speech || null })`, sid);
 
 const typeInto = (browser, sid, text) => browser.eval(`(() => { const s = document.getElementById('src'); s.value = ${JSON.stringify(text)}; s.dispatchEvent(new Event('input')); return true; })()`, sid);
 const outText = (browser, sid) => browser.eval(`({ text: document.getElementById('out').textContent, cls: document.getElementById('out').className, detected: document.getElementById('detected').textContent })`, sid);
@@ -216,6 +254,22 @@ const popoverState = (browser, sid, id) => browser.eval(`(() => {
     await browser.eval(`document.getElementById('btnDefault').click()`, pop.sessionId);
 
     await typeInto(browser, pop.sessionId, '');
+    // --- voice typing without microphone permission: an extension tab asks for it
+    const mic0 = await micState(browser, pop.sessionId);
+    check('Microphone button with the language that will be recognized', !mic0.hidden && mic0.title === M.voiceStart.message.replace('$1', 'Italiano'), mic0.title);
+    const beforeMic = new Set((await targets(CDP_PORT)).map((x) => x.id));
+    await browser.eval(`document.getElementById('btnMic').click()`, pop.sessionId);
+    const micTarget = await waitFor(async () => (await targets(CDP_PORT)).find((x) => !beforeMic.has(x.id) && x.url.endsWith('/mic.html')), { label: 'microphone page' });
+    const { sessionId: micSid } = await browser.send('Target.attachToTarget', { targetId: micTarget.id, flatten: true });
+    const micPage = await waitFor(async () => {
+      const m = await browser.eval(`({ title: document.title, state: document.getElementById('state').textContent, settings: !document.getElementById('btnSettings').hidden })`, micSid);
+      return m.state === M.micDenied.message ? m : null;
+    }, { label: 'microphone page state' });
+    const flag = await sw.c.eval(`chrome.storage.session.get('voiceAfterGrant').then((s) => typeof s.voiceAfterGrant)`);
+    check('No microphone permission: a translated extension tab asks for it (blocked here, with a link to the settings)',
+      micPage.title === M.micTitle.message && micPage.settings && flag === 'number', micPage.state);
+    await browser.send('Target.closeTarget', { targetId: micTarget.id });
+    await sw.c.eval(`chrome.storage.session.remove('voiceAfterGrant')`);
     await browser.send('Target.closeTarget', { targetId: pop.targetId });
 
     // --- popover above the selected text
@@ -261,6 +315,64 @@ const popoverState = (browser, sid, id) => browser.eval(`(() => {
     check('No JavaScript errors', errors.length === 0, errors.slice(0, 3).join(' / '));
   } catch (e) {
     check('Italian test run', false, e.message);
+  } finally {
+    await close();
+  }
+}
+
+// --------------------------------------------------------------- voice typing with a (fake) microphone
+{
+  const M = readMessages('en');
+  const { browser, errors, close } = await launch('en-US', ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream']);
+  try {
+    const sw = await findSw(M.extName.message);
+    // the permission page: access granted
+    const micTab = await openTab(browser, `chrome-extension://${sw.extId}/mic.html`, errors);
+    const granted = await waitFor(async () => {
+      const st = await browser.eval(`document.getElementById('state').textContent`, micTab.sessionId);
+      return st === M.micGranted.message ? st : null;
+    }, { label: 'microphone granted' });
+    check('Permission page: microphone access granted', !!granted, granted);
+    await browser.send('Target.closeTarget', { targetId: micTab.targetId });
+
+    const pop = await openPopupWithFakeSpeech(browser, sw.extId);
+    let m = await micState(browser, pop.sessionId);
+    check('Voice typing: button shown, browser language when the source is "Detect language"', !m.hidden && m.title === 'Voice typing (English)', m.title);
+    await browser.eval(`document.getElementById('btnMic').click()`, pop.sessionId);
+    m = await waitFor(async () => { const x = await micState(browser, pop.sessionId); return x.src === 'Good morning' && x.out === 'EN: Good morning' ? x : null; }, { label: 'dictated text translated' });
+    check('Speaking writes the text and translates it', m.on && m.pressed === 'true' && m.hint === M.voiceListening.message && m.title === M.voiceStop.message
+      && m.speech.lang === 'en-US' && m.speech.continuous && m.speech.interim, `${m.src} → ${m.out} · ${m.speech.lang}`);
+    await browser.send('Emulation.setDeviceMetricsOverride', { width: 680, height: 420, deviceScaleFactor: 1, mobile: false }, pop.sessionId);
+    await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] }, pop.sessionId);
+    await wait(200);
+    fs.writeFileSync(path.join(work, 'popup-voice.png'), Buffer.from((await browser.send('Page.captureScreenshot', { format: 'png' }, pop.sessionId)).data, 'base64'));
+    await browser.eval(`document.getElementById('btnMic').click()`, pop.sessionId);
+    m = await waitFor(async () => { const x = await micState(browser, pop.sessionId); return !x.on ? x : null; }, { label: 'voice typing stopped' });
+    check('Pressing the button again stops listening', m.pressed === 'false' && (m.hint === '' || m.hint.startsWith('Detected')), m.hint);
+    // spoken text is added after the existing text, in the chosen source language
+    await setSelect(browser, pop.sessionId, 'from', 'fr');
+    await typeInto(browser, pop.sessionId, 'Bonjour');
+    await browser.eval(`document.getElementById('btnMic').click()`, pop.sessionId);
+    m = await waitFor(async () => { const x = await micState(browser, pop.sessionId); return x.src === 'Bonjour Good morning' ? x : null; }, { label: 'text appended' });
+    check('Dictation is appended to the existing text, recognized in the source language', m.speech.lang === 'fr' && m.title === M.voiceStop.message, `${m.src} · ${m.speech.lang}`);
+    // typing takes over
+    await typeInto(browser, pop.sessionId, 'Typed');
+    m = await waitFor(async () => { const x = await micState(browser, pop.sessionId); return !x.on ? x : null; }, { label: 'stopped by typing' });
+    check('Typing stops voice typing', m.src === 'Typed');
+    // errors are shown in the hint
+    await browser.eval(`window.__speechMode = 'no-speech'; document.getElementById('btnMic').click(); true`, pop.sessionId);
+    m = await waitFor(async () => { const x = await micState(browser, pop.sessionId); return x.hint === M.voiceNoSpeech.message ? x : null; }, { label: 'no-speech message' });
+    check('"No speech" error shown, then the button is off again', !m.on, m.hint);
+    await browser.send('Target.closeTarget', { targetId: pop.targetId });
+    // just after granting access from the permission page, the translator starts listening on its own
+    await sw.c.eval(`chrome.storage.local.set({ from: 'auto' }).then(() => chrome.storage.session.set({ voiceAfterGrant: Date.now(), lastText: '' }))`);
+    const pop2 = await openPopupWithFakeSpeech(browser, sw.extId);
+    m = await waitFor(async () => { const x = await micState(browser, pop2.sessionId); return x.src === 'Good morning' ? x : null; }, { label: 'automatic start' });
+    const flagLeft = await sw.c.eval(`chrome.storage.session.get('voiceAfterGrant').then((s) => 'voiceAfterGrant' in s)`);
+    check('After granting access the translator starts listening by itself (once)', m.on && m.speech.starts === 1 && !flagLeft, m.src);
+    check('No JavaScript errors (voice typing)', errors.length === 0, errors.slice(0, 3).join(' / '));
+  } catch (e) {
+    check('Voice typing run', false, e.message);
   } finally {
     await close();
   }
