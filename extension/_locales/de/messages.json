@@ -24,5 +24,20 @@
   "errNetwork": {"message": "Der Übersetzungsdienst ist nicht erreichbar. Prüfen Sie die Verbindung und versuchen Sie es erneut."},
   "errRateLimit": {"message": "Zu viele Anfragen an den Übersetzungsdienst: Warten Sie einen Moment und versuchen Sie es erneut."},
   "errService": {"message": "Der Übersetzungsdienst hat einen Fehler gemeldet ($1)."},
-  "errTooLong": {"message": "Der Text ist zu lang (höchstens $1 Zeichen)."}
+  "errTooLong": {"message": "Der Text ist zu lang (höchstens $1 Zeichen)."},
+  "voiceStart": {"message": "Spracheingabe ($1)"},
+  "voiceStop": {"message": "Spracheingabe beenden"},
+  "voiceListening": {"message": "Hört zu… sprechen Sie jetzt"},
+  "voiceNoSpeech": {"message": "Keine Sprache erkannt"},
+  "voiceNoMic": {"message": "Kein Mikrofon gefunden"},
+  "voiceNetwork": {"message": "Der Spracherkennungsdienst ist nicht erreichbar"},
+  "voiceLangUnsupported": {"message": "Die Spracheingabe ist für $1 nicht verfügbar"},
+  "voiceError": {"message": "Spracheingabe abgebrochen ($1)"},
+  "micTitle": {"message": "Mikrofonzugriff"},
+  "micIntro": {"message": "Schnellübersetzer verwendet das Mikrofon nur für die Spracheingabe und nur, solange die Mikrofontaste aktiv ist. Erlauben Sie den Zugriff, wenn der Browser danach fragt."},
+  "micAllow": {"message": "Mikrofon erlauben"},
+  "micWaiting": {"message": "Warten auf Ihre Antwort auf die Anfrage des Browsers…"},
+  "micGranted": {"message": "Mikrofon bereit. Sie können diesen Tab schließen: Öffnen Sie den Übersetzer und drücken Sie die Mikrofontaste, um zu sprechen."},
+  "micDenied": {"message": "Der Mikrofonzugriff ist für diese Erweiterung blockiert. Erlauben Sie ihn in den Website-Einstellungen und versuchen Sie es erneut."},
+  "micSettings": {"message": "Website-Einstellungen öffnen"}
 }

@@ -24,5 +24,20 @@
   "errNetwork": {"message": "Couldn't reach the translation service. Check your connection and try again."},
   "errRateLimit": {"message": "Too many requests to the translation service: wait a moment and try again."},
   "errService": {"message": "The translation service returned an error ($1).", "description": "$1 = technical detail (e.g. HTTP 500)."},
-  "errTooLong": {"message": "The text is too long (maximum $1 characters).", "description": "$1 = maximum number of characters."}
+  "errTooLong": {"message": "The text is too long (maximum $1 characters).", "description": "$1 = maximum number of characters."},
+  "voiceStart": {"message": "Voice typing ($1)", "description": "$1 = language that will be recognized."},
+  "voiceStop": {"message": "Stop voice typing"},
+  "voiceListening": {"message": "Listening… speak now"},
+  "voiceNoSpeech": {"message": "No speech was detected"},
+  "voiceNoMic": {"message": "No microphone was found"},
+  "voiceNetwork": {"message": "The speech recognition service is unreachable"},
+  "voiceLangUnsupported": {"message": "Voice typing isn't available for $1", "description": "$1 = language name."},
+  "voiceError": {"message": "Voice typing stopped ($1)", "description": "$1 = technical detail."},
+  "micTitle": {"message": "Microphone access", "description": "Title of the page that asks for microphone access."},
+  "micIntro": {"message": "Quick Translator uses the microphone only for voice typing, and only while the microphone button is on. Allow access when the browser asks."},
+  "micAllow": {"message": "Allow microphone"},
+  "micWaiting": {"message": "Waiting for your answer to the browser's request…"},
+  "micGranted": {"message": "Microphone ready. You can close this tab: open the translator and press the microphone button to speak."},
+  "micDenied": {"message": "Microphone access is blocked for this extension. Allow it in the site settings, then try again."},
+  "micSettings": {"message": "Open site settings"}
 }

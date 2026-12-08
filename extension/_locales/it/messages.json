@@ -24,5 +24,20 @@
   "errNetwork": {"message": "Impossibile raggiungere il servizio di traduzione. Controlla la connessione e riprova."},
   "errRateLimit": {"message": "Troppe richieste al servizio di traduzione: attendi un momento e riprova."},
   "errService": {"message": "Il servizio di traduzione ha restituito un errore ($1)."},
-  "errTooLong": {"message": "Il testo è troppo lungo (massimo $1 caratteri)."}
+  "errTooLong": {"message": "Il testo è troppo lungo (massimo $1 caratteri)."},
+  "voiceStart": {"message": "Digitazione vocale ($1)"},
+  "voiceStop": {"message": "Interrompi la digitazione vocale"},
+  "voiceListening": {"message": "In ascolto… parla ora"},
+  "voiceNoSpeech": {"message": "Non è stato rilevato alcun parlato"},
+  "voiceNoMic": {"message": "Nessun microfono trovato"},
+  "voiceNetwork": {"message": "Il servizio di riconoscimento vocale non è raggiungibile"},
+  "voiceLangUnsupported": {"message": "La digitazione vocale non è disponibile per $1"},
+  "voiceError": {"message": "Digitazione vocale interrotta ($1)"},
+  "micTitle": {"message": "Accesso al microfono"},
+  "micIntro": {"message": "Traduttore rapido usa il microfono solo per la digitazione vocale, e solo mentre il pulsante del microfono è attivo. Consenti l’accesso quando il browser lo chiede."},
+  "micAllow": {"message": "Consenti il microfono"},
+  "micWaiting": {"message": "In attesa della tua risposta alla richiesta del browser…"},
+  "micGranted": {"message": "Microfono pronto. Puoi chiudere questa scheda: apri il traduttore e premi il pulsante del microfono per parlare."},
+  "micDenied": {"message": "L’accesso al microfono è bloccato per questa estensione. Consentilo nelle impostazioni del sito e riprova."},
+  "micSettings": {"message": "Apri le impostazioni del sito"}
 }

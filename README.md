@@ -9,6 +9,10 @@ for translating text without leaving the page.
   A button next to the Google Translate one restores the default languages (*Detect language* → your
   browser's language), and the last 10 language pairs you used appear beside it as buttons (e.g. `it-fr`)
   to switch back with one click.
+- **Voice typing**: press the microphone button under the source text and speak; the words appear as you
+  talk and are translated like typed text. Speech is recognized in the source language (or, with
+  *Detect language*, in the last detected language or your browser's language). The first time, a tab asks
+  for microphone access; once granted, the translator reopens and starts listening.
 - **“Show translation”**: select text on any page, right-click and choose *Show translation*. A small box with
   the translation appears right above the selection (below it when there's no room), with the detected
   language, a menu to change the target language, a copy button and an **×** to close it (Esc works too).
@@ -35,12 +39,18 @@ Translations are made by **Google Translate**: the text you translate (and only 
 *Show translation* (it uses the `activeTab` permission, valid only for that tab and that click). The chosen
 languages and the last text typed in the popup are stored in the browser's extension storage.
 
+Voice typing uses the browser's built-in speech recognition (the Web Speech API): while the microphone
+button is on, the browser sends the audio to its speech service (Google's in Chrome, Microsoft's in Edge) and
+the extension only receives the recognized text. The microphone is never used otherwise, and access can be
+revoked at any time from the browser's site settings.
+
 | Permission | Used for |
 |---|---|
 | `contextMenus` | The *Show translation* entry when text is selected |
 | `activeTab`, `scripting` | Showing the translation box on the page you clicked, only when you ask for it |
 | `storage` | Remembering the languages and the last text |
 | `translate.googleapis.com` | Sending the text to translate |
+| Microphone (asked by the browser, not in the manifest) | Voice typing, only while the microphone button is on |
 
 ## Translations
 
@@ -59,7 +69,7 @@ the default Windows location) and `openssl`. There are no npm dependencies.
 
 ```
 npm run test:unit   # text splitting, service responses, errors, languages, translations of the interface
-npm run test:e2e    # headless Edge with a simulated translation service: popup, page box, fallback, languages
+npm run test:e2e    # headless Edge with a simulated translation service: popup, voice typing, page box, fallback, languages
 npm run icons       # regenerates the icons
 ```
 

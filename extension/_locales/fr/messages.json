@@ -24,5 +24,20 @@
   "errNetwork": {"message": "Impossible de joindre le service de traduction. Vérifiez votre connexion et réessayez."},
   "errRateLimit": {"message": "Trop de requêtes au service de traduction : patientez un instant et réessayez."},
   "errService": {"message": "Le service de traduction a renvoyé une erreur ($1)."},
-  "errTooLong": {"message": "Le texte est trop long (maximum $1 caractères)."}
+  "errTooLong": {"message": "Le texte est trop long (maximum $1 caractères)."},
+  "voiceStart": {"message": "Saisie vocale ($1)"},
+  "voiceStop": {"message": "Arrêter la saisie vocale"},
+  "voiceListening": {"message": "À l’écoute… parlez maintenant"},
+  "voiceNoSpeech": {"message": "Aucune parole détectée"},
+  "voiceNoMic": {"message": "Aucun micro trouvé"},
+  "voiceNetwork": {"message": "Le service de reconnaissance vocale est inaccessible"},
+  "voiceLangUnsupported": {"message": "La saisie vocale n’est pas disponible pour : $1"},
+  "voiceError": {"message": "Saisie vocale interrompue ($1)"},
+  "micTitle": {"message": "Accès au micro"},
+  "micIntro": {"message": "Traducteur rapide n’utilise le micro que pour la saisie vocale, et seulement lorsque le bouton du micro est activé. Autorisez l’accès quand le navigateur le demande."},
+  "micAllow": {"message": "Autoriser le micro"},
+  "micWaiting": {"message": "En attente de votre réponse à la demande du navigateur…"},
+  "micGranted": {"message": "Micro prêt. Vous pouvez fermer cet onglet : ouvrez le traducteur et appuyez sur le bouton du micro pour parler."},
+  "micDenied": {"message": "L’accès au micro est bloqué pour cette extension. Autorisez-le dans les paramètres du site, puis réessayez."},
+  "micSettings": {"message": "Ouvrir les paramètres du site"}
 }

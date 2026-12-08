@@ -56,3 +56,15 @@ export function languageList(uiLanguage = 'en') {
   const coll = new Intl.Collator(uiLanguage);
   return LANGS.map((code) => ({ code, name: languageName(code, uiLanguage) })).sort((a, b) => coll.compare(a.name, b.name));
 }
+
+/**
+ * BCP 47 tag for speech recognition. When the language is the browser's own, the browser's full tag is
+ * used (e.g. "pt-BR" rather than "pt"); with no language, the browser's language.
+ */
+export function speechLang(code, uiLanguage = 'en') {
+  const ui = String(uiLanguage || 'en').replace('_', '-');
+  if (!code || code === 'auto') return ui;
+  const base = (c) => String(c).split('-')[0].toLowerCase();
+  if (!code.includes('-') && base(code) === base(ui)) return ui;
+  return code === 'tl' ? 'fil' : code; // the service calls Filipino "tl"
+}

@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { LOCALES_DIR, readMessages, installI18n } from './i18n-shim.mjs';
 import { splitText, parseResponse, translate, TranslateError, errorText, googleTranslateUrl, MAX_TEXT } from '../extension/lib/translate.js';
-import { LANGS, normalizeLang, targetFor, languageName, languageList } from '../extension/lib/languages.js';
+import { LANGS, normalizeLang, targetFor, languageName, languageList, speechLang } from '../extension/lib/languages.js';
 
 installI18n('it');
 const EXT = path.dirname(LOCALES_DIR);
@@ -85,6 +85,16 @@ test('Google Translate link', () => {
   assert.equal(googleTranslateUrl('bonjour le monde', 'auto', 'en'), 'https://translate.google.com/?sl=auto&tl=en&text=bonjour+le+monde&op=translate');
 });
 
+test('speechLang: language tag for voice typing', () => {
+  assert.equal(speechLang('auto', 'pt-BR'), 'pt-BR');
+  assert.equal(speechLang('', 'en-US'), 'en-US');
+  assert.equal(speechLang('pt', 'pt-BR'), 'pt-BR');
+  assert.equal(speechLang('fr', 'en-US'), 'fr');
+  assert.equal(speechLang('zh-TW', 'zh-CN'), 'zh-TW');
+  assert.equal(speechLang('tl', 'en-US'), 'fil');
+  assert.equal(speechLang('it', 'it'), 'it');
+});
+
 test('UI translations: same keys and placeholders in every language, all used keys exist', () => {
   const langs = fs.readdirSync(LOCALES_DIR).sort();
   const en = readMessages('en');
@@ -94,7 +104,7 @@ test('UI translations: same keys and placeholders in every language, all used ke
     assert.deepEqual(Object.keys(m).sort(), Object.keys(en).sort(), l);
     for (const k of Object.keys(en)) assert.equal(nums(m[k].message), nums(en[k].message), `${l}.${k}`);
   }
-  const files = ['background.js', 'popup.js', 'popup.html', 'popover.js', 'manifest.json', 'lib/translate.js', 'lib/i18n.js'].map((f) => fs.readFileSync(path.join(EXT, f), 'utf8')).join('\n');
+  const files = ['background.js', 'popup.js', 'popup.html', 'popover.js', 'mic.html', 'mic.js', 'manifest.json', 'lib/translate.js', 'lib/i18n.js'].map((f) => fs.readFileSync(path.join(EXT, f), 'utf8')).join('\n');
   const used = new Set();
   for (const re of [/\bt\(\s*'([A-Za-z0-9_]+)'/g, /data-i18n(?:-title|-aria|-placeholder)?="([A-Za-z0-9_]+)"/g, /__MSG_([A-Za-z0-9_]+)__/g, /case '(err[A-Za-z]+)'/g]) {
     for (const m of files.matchAll(re)) used.add(m[1]);

@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="color-scheme" content="light dark">
+  <title data-i18n="micTitle">Microphone access</title>
+  <link rel="stylesheet" href="mic.css">
+</head>
+<body>
+  <main class="card">
+    <img class="logo" src="icons/icon48.png" alt="">
+    <h1 data-i18n="micTitle">Microphone access</h1>
+    <p data-i18n="micIntro">Quick Translator uses the microphone only for voice typing, and only while the microphone button is on. Allow access when the browser asks.</p>
+    <p class="state" id="state" role="status"></p>
+    <div class="actions">
+      <button class="primary" id="btnAllow" data-i18n="micAllow">Allow microphone</button>
+      <button id="btnSettings" data-i18n="micSettings" hidden>Open site settings</button>
+    </div>
+  </main>
+  <script type="module" src="mic.js"></script>
+</body>
+</html>
