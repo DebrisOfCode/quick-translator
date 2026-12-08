@@ -30,7 +30,7 @@
   "voiceListening": {"message": "Escuchando… habla ahora"},
   "voiceNoSpeech": {"message": "No se ha detectado ninguna voz"},
   "voiceNoMic": {"message": "No se ha encontrado ningún micrófono"},
-  "voiceNetwork": {"message": "No se puede acceder al servicio de reconocimiento de voz"},
+  "voiceNetwork": {"message": "No se ha podido reconocer la voz en $1: el servicio de voz no está disponible o no admite este idioma"},
   "voiceLangUnsupported": {"message": "El dictado por voz no está disponible para $1"},
   "voiceError": {"message": "Dictado por voz interrumpido ($1)"},
   "micTitle": {"message": "Acceso al micrófono"},

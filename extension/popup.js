@@ -26,6 +26,7 @@ function updateDetected() {
     hint.textContent = auto && state.detected ? t('detected', languageName(state.detected, ui)) : '';
     hint.classList.remove('voice');
   }
+  hint.title = hint.textContent; // long messages are cut off: the full text is in the tooltip
   $('btnSwap').disabled = auto && !state.detected;
 }
 
@@ -130,7 +131,7 @@ async function run() {
 // text is written into the source box and translated like typed text.
 
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
-const VOICE_ERRORS = { 'no-speech': 'voiceNoSpeech', 'audio-capture': 'voiceNoMic', network: 'voiceNetwork', 'service-not-allowed': 'voiceNetwork' };
+const VOICE_ERRORS = { 'no-speech': 'voiceNoSpeech', 'audio-capture': 'voiceNoMic' };
 const voice = { rec: null, base: '', message: '', error: '', timer: 0 };
 
 /** Language spoken: the source language, else the detected one, else the browser's language. */
@@ -149,7 +150,7 @@ function voiceMessage(text) {
   clearTimeout(voice.timer);
   voice.message = text;
   updateDetected();
-  if (text) voice.timer = setTimeout(() => voiceMessage(''), 4000);
+  if (text) voice.timer = setTimeout(() => voiceMessage(''), 6000);
 }
 
 async function micPermission() {
@@ -172,7 +173,7 @@ async function startVoice() {
     return;
   }
   const rec = new Recognition();
-  rec.lang = speechLang(voiceLanguage(), ui);
+  rec.lang = speechLang(voiceLanguage(), ui, navigator.languages);
   rec.continuous = true;
   rec.interimResults = true;
   const current = $('src').value;
@@ -193,6 +194,8 @@ async function startVoice() {
   rec.onerror = (e) => {
     if (e.error === 'not-allowed') askMicPermission();
     else if (e.error === 'language-not-supported') voice.error = t('voiceLangUnsupported', languageName(voiceLanguage(), ui));
+    // Edge's service also answers "network" for languages it can't recognize
+    else if (e.error === 'network') voice.error = t('voiceNetwork', languageName(voiceLanguage(), ui));
     else if (e.error !== 'aborted') voice.error = VOICE_ERRORS[e.error] ? t(VOICE_ERRORS[e.error]) : t('voiceError', e.error);
   };
   rec.onend = () => {

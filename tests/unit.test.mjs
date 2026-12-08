@@ -85,14 +85,19 @@ test('Google Translate link', () => {
   assert.equal(googleTranslateUrl('bonjour le monde', 'auto', 'en'), 'https://translate.google.com/?sl=auto&tl=en&text=bonjour+le+monde&op=translate');
 });
 
-test('speechLang: language tag for voice typing', () => {
+test('speechLang: always language-REGION (Edge rejects bare codes), browser region preferred', () => {
+  assert.equal(speechLang('auto', 'it'), 'it-IT');
+  assert.equal(speechLang('', 'it', ['it-CH', 'en-US']), 'it-CH');
   assert.equal(speechLang('auto', 'pt-BR'), 'pt-BR');
-  assert.equal(speechLang('', 'en-US'), 'en-US');
-  assert.equal(speechLang('pt', 'pt-BR'), 'pt-BR');
-  assert.equal(speechLang('fr', 'en-US'), 'fr');
+  assert.equal(speechLang('pt', 'en-US', ['pt-PT']), 'pt-PT');
+  assert.equal(speechLang('pt', 'en-US'), 'pt-BR');
+  assert.equal(speechLang('fr', 'en-US'), 'fr-FR');
+  assert.equal(speechLang('en', 'it', ['it-IT', 'en-GB']), 'en-GB');
   assert.equal(speechLang('zh-TW', 'zh-CN'), 'zh-TW');
-  assert.equal(speechLang('tl', 'en-US'), 'fil');
-  assert.equal(speechLang('it', 'it'), 'it');
+  assert.equal(speechLang('tl', 'en-US'), 'fil-PH');
+  assert.equal(speechLang('no', 'en-US'), 'nb-NO');
+  const bare = LANGS.filter((c) => !/^[a-z]{2,3}-([A-Z]{2}|\d{3})$/.test(speechLang(c, 'en-US')));
+  assert.deepEqual(bare, []);
 });
 
 test('UI translations: same keys and placeholders in every language, all used keys exist', () => {

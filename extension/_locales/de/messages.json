@@ -30,7 +30,7 @@
   "voiceListening": {"message": "Hört zu… sprechen Sie jetzt"},
   "voiceNoSpeech": {"message": "Keine Sprache erkannt"},
   "voiceNoMic": {"message": "Kein Mikrofon gefunden"},
-  "voiceNetwork": {"message": "Der Spracherkennungsdienst ist nicht erreichbar"},
+  "voiceNetwork": {"message": "Spracherkennung für $1 fehlgeschlagen: Der Sprachdienst ist nicht erreichbar oder unterstützt diese Sprache nicht"},
   "voiceLangUnsupported": {"message": "Die Spracheingabe ist für $1 nicht verfügbar"},
   "voiceError": {"message": "Spracheingabe abgebrochen ($1)"},
   "micTitle": {"message": "Mikrofonzugriff"},

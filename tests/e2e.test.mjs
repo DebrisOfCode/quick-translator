@@ -354,7 +354,7 @@ const popoverState = (browser, sid, id) => browser.eval(`(() => {
     await typeInto(browser, pop.sessionId, 'Bonjour');
     await browser.eval(`document.getElementById('btnMic').click()`, pop.sessionId);
     m = await waitFor(async () => { const x = await micState(browser, pop.sessionId); return x.src === 'Bonjour Good morning' ? x : null; }, { label: 'text appended' });
-    check('Dictation is appended to the existing text, recognized in the source language', m.speech.lang === 'fr' && m.title === M.voiceStop.message, `${m.src} · ${m.speech.lang}`);
+    check('Dictation is appended to the existing text, recognized in the source language', m.speech.lang === 'fr-FR' && m.title === M.voiceStop.message, `${m.src} · ${m.speech.lang}`);
     // typing takes over
     await typeInto(browser, pop.sessionId, 'Typed');
     m = await waitFor(async () => { const x = await micState(browser, pop.sessionId); return !x.on ? x : null; }, { label: 'stopped by typing' });

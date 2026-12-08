@@ -30,7 +30,7 @@
   "voiceListening": {"message": "Listening… speak now"},
   "voiceNoSpeech": {"message": "No speech was detected"},
   "voiceNoMic": {"message": "No microphone was found"},
-  "voiceNetwork": {"message": "The speech recognition service is unreachable"},
+  "voiceNetwork": {"message": "Speech recognition failed for $1: the speech service is unreachable or doesn't support this language", "description": "$1 = language name."},
   "voiceLangUnsupported": {"message": "Voice typing isn't available for $1", "description": "$1 = language name."},
   "voiceError": {"message": "Voice typing stopped ($1)", "description": "$1 = technical detail."},
   "micTitle": {"message": "Microphone access", "description": "Title of the page that asks for microphone access."},
