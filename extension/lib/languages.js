@@ -57,14 +57,27 @@ export function languageList(uiLanguage = 'en') {
   return LANGS.map((code) => ({ code, name: languageName(code, uiLanguage) })).sort((a, b) => coll.compare(a.name, b.name));
 }
 
+// Service codes whose speech-recognition locale differs from what Intl would suggest
+const SPEECH_CODE = { tl: 'fil-PH', no: 'nb-NO' };
+
 /**
- * BCP 47 tag for speech recognition. When the language is the browser's own, the browser's full tag is
- * used (e.g. "pt-BR" rather than "pt"); with no language, the browser's language.
+ * Language-REGION tag for speech recognition (with no language: the browser's language). The region is
+ * required: Edge's speech service rejects bare codes like "it" (it reports a "network" error).
+ * A region from the browser's languages is preferred (e.g. "pt-PT"), otherwise the most likely one
+ * ("it" → "it-IT", "pt" → "pt-BR").
  */
-export function speechLang(code, uiLanguage = 'en') {
-  const ui = String(uiLanguage || 'en').replace('_', '-');
-  if (!code || code === 'auto') return ui;
-  const base = (c) => String(c).split('-')[0].toLowerCase();
-  if (!code.includes('-') && base(code) === base(ui)) return ui;
-  return code === 'tl' ? 'fil' : code; // the service calls Filipino "tl"
+export function speechLang(code, uiLanguage = 'en', browserLanguages = []) {
+  const clean = (c) => String(c || '').trim().replace(/_/g, '-');
+  const target = !code || code === 'auto' ? clean(uiLanguage) || 'en' : clean(code);
+  if (SPEECH_CODE[target]) return SPEECH_CODE[target];
+  const hasRegion = (tag) => /^[a-z]{2,3}-([A-Z]{2}|\d{3})$/i.test(tag);
+  if (hasRegion(target)) return target;
+  const base = (tag) => tag.split('-')[0].toLowerCase();
+  const fromBrowser = [uiLanguage, ...browserLanguages].map(clean).find((tag) => hasRegion(tag) && base(tag) === base(target));
+  if (fromBrowser) return fromBrowser;
+  try {
+    const l = new Intl.Locale(target).maximize();
+    if (l.region) return `${l.language}-${l.region}`;
+  } catch { /* not a valid tag */ }
+  return target;
 }

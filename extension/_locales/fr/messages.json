@@ -30,7 +30,7 @@
   "voiceListening": {"message": "À l’écoute… parlez maintenant"},
   "voiceNoSpeech": {"message": "Aucune parole détectée"},
   "voiceNoMic": {"message": "Aucun micro trouvé"},
-  "voiceNetwork": {"message": "Le service de reconnaissance vocale est inaccessible"},
+  "voiceNetwork": {"message": "Échec de la reconnaissance vocale pour : $1. Le service vocal est inaccessible ou ne prend pas en charge cette langue"},
   "voiceLangUnsupported": {"message": "La saisie vocale n’est pas disponible pour : $1"},
   "voiceError": {"message": "Saisie vocale interrompue ($1)"},
   "micTitle": {"message": "Accès au micro"},
