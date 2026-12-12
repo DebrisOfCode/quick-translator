@@ -7,22 +7,19 @@ import { t, i18nReady } from './lib/i18n.js';
 const MENU_ID = 'qt-show-translation';
 const uiLang = () => chrome.i18n.getUILanguage();
 
-async function getPrefs() {
-  const { from, to } = await chrome.storage.local.get(['from', 'to']);
-  return {
-    from: from === 'auto' ? 'auto' : (normalizeLang(from) || 'auto'),
-    to: normalizeLang(to) || targetFor(uiLang()),
-  };
-}
+/**
+ * The box on the page always opens in the default target language (the browser's language): the
+ * languages chosen in the popup, and a language picked in a previous box, don't carry over.
+ */
+const defaultTarget = () => targetFor(uiLang());
 
 async function handle(msg) {
   await i18nReady;
   switch (msg.type) {
     case 'popover-init': {
-      const { to } = await getPrefs();
       return {
         ok: true,
-        to,
+        to: defaultTarget(),
         languages: languageList(uiLang()),
         strings: {
           translating: t('translating'), copy: t('copy'), copied: t('copied'), copyFailed: t('copyFailed'),
@@ -31,15 +28,9 @@ async function handle(msg) {
       };
     }
     case 'translate': {
-      const prefs = await getPrefs();
-      const to = normalizeLang(msg.to) || prefs.to;
+      const to = normalizeLang(msg.to) || defaultTarget();
       const r = await translate(msg.text, { from: msg.from || 'auto', to });
       return { ok: true, ...r, srcName: r.src ? languageName(r.src, uiLang()) : '' };
-    }
-    case 'set-target': {
-      const to = normalizeLang(msg.to);
-      if (to) await chrome.storage.local.set({ to });
-      return { ok: !!to };
     }
     default:
       return { ok: false };

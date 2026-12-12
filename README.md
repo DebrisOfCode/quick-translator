@@ -7,8 +7,9 @@ for translating text without leaving the page.
   translation on the right, in your browser's language by default. It translates as you type; you can change
   both languages, swap them, copy the result or open the same text in Google Translate.
   A button next to the Google Translate one restores the default languages (*Detect language* → your
-  browser's language), and the last 10 language pairs you used appear beside it as buttons (e.g. `it-fr`)
-  to switch back with one click.
+  browser's language), and the last 10 language pairs you translated with appear beside it as buttons
+  (e.g. `it-fr`) to switch back with one click. A pair is added when you leave it, and only if it translated
+  something (even if you deleted the text or closed the popup in between).
 - **Voice typing**: press the microphone button under the source text and speak; the words appear as you
   talk and are translated like typed text. Speech is recognized in the source language (or, with
   *Detect language*, in the last detected language or your browser's language). The first time, a tab asks
@@ -16,8 +17,10 @@ for translating text without leaving the page.
 - **“Show translation”**: select text on any page, right-click and choose *Show translation*. A small box with
   the translation appears right above the selection (below it when there's no room), with the detected
   language, a menu to change the target language, a copy button and an **×** to close it (Esc works too).
-  On pages where extensions can't add anything (browser pages, the extension store, PDFs), the translator
-  opens instead, with the selected text already filled in.
+  It always translates into your browser's language: the languages chosen in the popup don't change it, and a
+  language picked in the box applies to that box only. On pages where extensions can't add anything (browser
+  pages, the extension store, PDFs), the translator opens instead, with the selected text already filled in and
+  the default languages selected.
 - **Languages**: the interface is in English, Italian, Spanish, French and German; any other browser language
   falls back to English. More than 130 languages can be translated.
 

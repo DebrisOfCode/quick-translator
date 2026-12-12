@@ -172,8 +172,7 @@
       select.value = init.to;
       current.to = init.to;
       select.addEventListener('change', () => {
-        current.to = select.value;
-        send({ type: 'set-target', to: select.value }).catch(() => {});
+        current.to = select.value; // only for this box: the next one opens in the default language again
         run(root, s);
       });
       const copy = root.querySelector('.copy');
