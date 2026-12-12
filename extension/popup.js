@@ -30,8 +30,9 @@ function updateDetected() {
   $('btnSwap').disabled = auto && !state.detected;
 }
 
+/** Saves the languages, and whether that pair has translated something (it survives closing the popup). */
 function savePrefs() {
-  chrome.storage.local.set({ from: state.from, to: state.to }).catch(() => {});
+  chrome.storage.local.set({ from: state.from, to: state.to, pairUsed: state.pairUsed }).catch(() => {});
 }
 
 // ------------------------------------------------------------------ default languages and recent pairs
@@ -68,13 +69,13 @@ function renderRecents() {
 }
 
 /**
- * Changes the language pair. The pair being left is added to the recent ones if it was used to translate
- * (or when going back to the defaults with the dedicated button).
+ * Changes the language pair. The pair being left is added to the recent ones only if it was used to
+ * translate something, even if that text has since been deleted or the popup was closed in between.
  */
-function setPair(from, to, { remember = false, translateNow = true } = {}) {
+function setPair(from, to, { translateNow = true } = {}) {
   if (from === state.from && to === state.to) return;
   stopVoice();
-  if (state.pairUsed || remember) rememberPair({ from: state.from, to: state.to });
+  if (state.pairUsed) rememberPair({ from: state.from, to: state.to });
   state.from = from;
   state.to = to;
   state.pairUsed = false;
@@ -112,7 +113,10 @@ async function run() {
     if (seq !== state.seq) return;
     state.result = r.text;
     state.detected = state.from === 'auto' ? r.src : '';
-    if (r.text) state.pairUsed = true;
+    if (r.text && !state.pairUsed) {
+      state.pairUsed = true;
+      savePrefs();
+    }
     setOut(r.text);
     $('btnCopy').disabled = !r.text;
   } catch (e) {
@@ -246,7 +250,7 @@ function bind() {
     if (state.result) $('src').value = state.result;
     setPair(state.to, newTo);
   });
-  $('btnDefault').addEventListener('click', () => setPair('auto', defaultTo, { remember: true }));
+  $('btnDefault').addEventListener('click', () => setPair('auto', defaultTo));
   // mouse wheel: scrolls the recent pairs horizontally
   $('recents').addEventListener('wheel', (e) => {
     if (!e.deltaY) return;
@@ -281,9 +285,10 @@ async function init() {
     $('from').append(new Option(l.name, l.code));
     $('to').append(new Option(l.name, l.code));
   }
-  const { from, to, recentPairs } = await chrome.storage.local.get(['from', 'to', 'recentPairs']);
+  const { from, to, recentPairs, pairUsed } = await chrome.storage.local.get(['from', 'to', 'recentPairs', 'pairUsed']);
   state.from = from && from !== 'auto' && normalizeLang(from) ? normalizeLang(from) : 'auto';
   state.to = normalizeLang(to) || defaultTo;
+  state.pairUsed = pairUsed === true;
   state.recents = (Array.isArray(recentPairs) ? recentPairs : [])
     .map((p) => ({ from: p && p.from === 'auto' ? 'auto' : normalizeLang(p && p.from), to: normalizeLang(p && p.to) }))
     .filter((p) => p.from && p.to)
@@ -297,6 +302,8 @@ async function init() {
   $('src').value = text;
   $('btnMic').hidden = !Recognition;
   bind();
+  // "Show translation" always uses the default languages, like the box on the page
+  if (pending) setPair('auto', defaultTo, { translateNow: false });
   renderRecents();
   updateMic();
   updateDetected();

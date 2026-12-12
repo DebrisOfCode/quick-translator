@@ -85,7 +85,7 @@ async function launch(lang, extraArgs = []) {
     '--headless=new', `--user-data-dir=${profile}`, `--remote-debugging-port=${CDP_PORT}`,
     `--load-extension=${EXT}`, `--disable-extensions-except=${EXT}`,
     `--host-resolver-rules=MAP translate.googleapis.com 127.0.0.1:${PORT},MAP pages.test 127.0.0.1:${PORT}`,
-    '--ignore-certificate-errors', '--disable-quic', `--lang=${lang}`, '--no-first-run', '--no-default-browser-check', ...extraArgs, 'about:blank',
+    '--ignore-certificate-errors', '--disable-quic', '--mute-audio', `--lang=${lang}`, '--no-first-run', '--no-default-browser-check', ...extraArgs, 'about:blank',
   ], { stdio: 'ignore' });
   await waitFor(() => fetch(`http://127.0.0.1:${CDP_PORT}/json/version`).then((r) => r.ok), { label: 'Edge startup' });
   const browser = await CDP.connect((await (await fetch(`http://127.0.0.1:${CDP_PORT}/json/version`)).json()).webSocketDebuggerUrl);
@@ -254,6 +254,27 @@ const popoverState = (browser, sid, id) => browser.eval(`(() => {
     await browser.eval(`document.getElementById('btnDefault').click()`, pop.sessionId);
 
     await typeInto(browser, pop.sessionId, '');
+    // a pair that never translated anything doesn't become a chip
+    await waitOut(M.resultPlaceholder.message);
+    await setSelect(browser, pop.sessionId, 'to', 'ko');
+    await wait(300);
+    await browser.eval(`document.getElementById('btnDefault').click()`, pop.sessionId);
+    await wait(300);
+    c = await chips();
+    check('Languages changed without translating: back to the defaults, no chip saved', (await pairNow()) === 'auto>it' && !c.includes('auto-ko'), c.slice(0, 3).join(' '));
+    // a pair that translated something, even if the text was then deleted and the popup closed, does
+    await setSelect(browser, pop.sessionId, 'to', 'uk');
+    await typeInto(browser, pop.sessionId, 'Hello');
+    await waitOut('UK: Hello');
+    await typeInto(browser, pop.sessionId, '');
+    await waitOut(M.resultPlaceholder.message);
+    await browser.eval('location.reload()', pop.sessionId);
+    await waitFor(() => browser.eval(`document.readyState === 'complete' && document.getElementById('to').value === 'uk'`, pop.sessionId), { label: 'popup reopened' });
+    await wait(300);
+    await browser.eval(`document.getElementById('btnDefault').click()`, pop.sessionId);
+    await wait(300);
+    c = await chips();
+    check('Pair used, text deleted, popup closed and reopened: the chip is saved when leaving it', (await pairNow()) === 'auto>it' && c[0] === 'auto-uk', c.slice(0, 3).join(' '));
     // --- voice typing without microphone permission: an extension tab asks for it
     const mic0 = await micState(browser, pop.sessionId);
     check('Microphone button with the language that will be recognized', !mic0.hidden && mic0.title === M.voiceStart.message.replace('$1', 'Italiano'), mic0.title);
@@ -275,25 +296,27 @@ const popoverState = (browser, sid, id) => browser.eval(`(() => {
     // --- popover above the selected text
     const page = await openTab(browser, 'https://pages.test/page.html', errors);
     const tabId = await waitFor(() => sw.c.eval(`chrome.tabs.query({}).then((ts) => (ts.find((x) => (x.url || '').includes('pages.test/page.html')) || {}).id)`), { label: 'tab' });
+    // languages changed in the popup must not affect the box on the page
+    await sw.c.eval(`chrome.storage.local.set({ from: 'auto', to: 'de' })`);
     const sel = await selectParagraph(browser, page.sessionId, 'mid');
     const how = await sw.c.eval(`__quickTranslatorMenuClick({ menuItemId: 'qt-show-translation', selectionText: ${JSON.stringify(sel)}, frameId: 0 }, { id: ${tabId} })`);
     let pv = await waitFor(async () => { const s = await popoverState(browser, page.sessionId, 'mid'); return s.open && !s.loading ? s : null; }, { label: 'popover' });
-    check('"Show translation": popover with the translation above the selected text', how === 'popover' && pv.body === 'IT: Good morning everyone' && pv.above && pv.inView,
+    check('"Show translation": popover in the default language (not the popup\'s), above the selected text', how === 'popover' && pv.body === 'IT: Good morning everyone' && pv.above && pv.inView,
       `${pv.src} → ${pv.to}: ${pv.body}`);
     check('Popover: detected language, credits and X button', pv.src === 'Inglese' && pv.foot === M.poweredBy.message && pv.close === M.close.message);
     fs.writeFileSync(path.join(work, 'popover.png'), Buffer.from((await browser.send('Page.captureScreenshot', { format: 'png' }, page.sessionId)).data, 'base64'));
     await browser.eval(`(() => { const s = document.querySelector('[data-quick-translator]').shadowRoot.querySelector('.to'); s.value = 'fr'; s.dispatchEvent(new Event('change')); return true; })()`, page.sessionId);
     pv = await waitFor(async () => { const s = await popoverState(browser, page.sessionId, 'mid'); return s.body === 'FR: Good morning everyone' ? s : null; }, { label: 'language in popover' });
-    check('Target language changed from the popover', pv.to === 'fr');
+    const prefsAfter = await sw.c.eval(`chrome.storage.local.get('to').then((s) => s.to)`);
+    check('Target language changed from the popover, without touching the popup\'s languages', pv.to === 'fr' && prefsAfter === 'de', prefsAfter);
     await browser.eval(`document.querySelector('[data-quick-translator]').shadowRoot.querySelector('.close').click()`, page.sessionId);
     pv = await popoverState(browser, page.sessionId, 'mid');
     check('The popover closes with the X', !pv.open);
-    await sw.c.eval(`chrome.storage.local.set({ to: 'it' })`);
     // text at the top of the page: the popover goes below; Esc closes it
     const selTop = await selectParagraph(browser, page.sessionId, 'top');
     await sw.c.eval(`__quickTranslatorMenuClick({ menuItemId: 'qt-show-translation', selectionText: ${JSON.stringify(selTop)}, frameId: 0 }, { id: ${tabId} })`);
     pv = await waitFor(async () => { const s = await popoverState(browser, page.sessionId, 'top'); return s.open && !s.loading ? s : null; }, { label: 'popover at top' });
-    check('With no room above, the popover goes below the selection', pv.below && pv.body === 'IT: Top of the page');
+    check('With no room above, the popover goes below the selection, again in the default language', pv.below && pv.body === 'IT: Top of the page' && pv.to === 'it');
     await browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 }, page.sessionId);
     await wait(200);
     check('The popover also closes with Esc', !(await popoverState(browser, page.sessionId, 'top')).open);
@@ -311,7 +334,7 @@ const popoverState = (browser, sid, id) => browser.eval(`(() => {
       const s = await browser.eval(`({ src: document.getElementById('src').value, out: document.getElementById('out').textContent })`, p2);
       return s.out === 'IT: Hello everyone' ? s : null;
     }, { label: 'text in translator' });
-    check('Protected pages: the translator opens with the text already filled in and translated', r2.src === 'Hello everyone', `${how2}: ${r2.out}`);
+    check('Protected pages: the translator opens with the text, translated into the default language', r2.src === 'Hello everyone', `${how2}: ${r2.out}`);
     check('No JavaScript errors', errors.length === 0, errors.slice(0, 3).join(' / '));
   } catch (e) {
     check('Italian test run', false, e.message);
