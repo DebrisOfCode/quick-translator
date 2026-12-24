@@ -1,12 +1,13 @@
 // Popup: source text on the left (language auto-detected), translation into the browser's UI
 // language on the right. Translates as you type, or as you speak (voice typing).
-import { translate, errorText, googleTranslateUrl } from './lib/translate.js';
+import { errorText, googleTranslateUrl, waitBefore } from './lib/translate.js';
+import { translateText } from './lib/engines.js';
 import { languageList, languageName, targetFor, normalizeLang, speechLang } from './lib/languages.js';
 import { t, i18nReady, localizePage } from './lib/i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const ui = chrome.i18n.getUILanguage();
-const state = { from: 'auto', to: 'en', detected: '', result: '', controller: null, seq: 0, timer: null, recents: [], pairUsed: false };
+const state = { from: 'auto', to: 'en', detected: '', result: '', last: null, controller: null, seq: 0, timer: null, recents: [], pairUsed: false };
 const MAX_RECENTS = 10;
 const defaultTo = targetFor(ui);
 
@@ -87,6 +88,37 @@ function setPair(from, to, { translateNow = true } = {}) {
   if (translateNow) run();
 }
 
+/** Shows a translation, and who made it. */
+function show(r) {
+  if (r.text && !state.pairUsed) {
+    state.pairUsed = true;
+    savePrefs();
+  }
+  state.result = r.text;
+  state.detected = state.from === 'auto' ? r.src : '';
+  setOut(r.text);
+  $('btnCopy').disabled = !r.text;
+  $('credits').textContent = t(r.by === 'browser' ? 'poweredByBrowser' : 'poweredBy');
+  updateDetected();
+}
+
+/** Shows why there is no translation yet, and goes on by itself when it can. */
+function showProblem(e) {
+  const waiting = e.retryIn > 0 || e.code === 'browserDownload' || e.code === 'browserClick';
+  state.result = '';
+  setOut(errorText(e), waiting ? `waiting ${e.code}` : 'error');
+  $('btnCopy').disabled = true;
+  $('credits').textContent = '';
+  if (e.code === 'browserClick') {
+    const button = document.createElement('button');
+    button.className = 'btn';
+    button.textContent = t('browserUse');
+    button.addEventListener('click', () => run());
+    $('out').append(button);
+  }
+  if (e.retryIn > 0) state.timer = setTimeout(run, e.retryIn);
+}
+
 async function run() {
   clearTimeout(state.timer);
   const text = $('src').value;
@@ -102,6 +134,12 @@ async function run() {
     updateDetected();
     return;
   }
+  // Same text and languages as Google's last translation, for example when the popup is opened again: nothing to ask
+  const { last } = state;
+  if (last && last.source === text && last.from === state.from && last.to === state.to) {
+    show(last);
+    return;
+  }
   const ac = new AbortController();
   state.controller = ac;
   // While typing, the previous translation stays visible (dimmed) instead of flickering
@@ -109,25 +147,29 @@ async function run() {
     if (seq === state.seq) setOut(state.result || t('translating'), state.result ? 'stale' : 'loading');
   }, 250);
   try {
-    const r = await translate(text, { from: state.from, to: state.to, signal: ac.signal });
+    const r = await translateText(text, {
+      from: state.from,
+      to: state.to,
+      lastDetected: last && text.startsWith(last.source.slice(0, 5)) ? last.src : '', // still the same text
+      signal: ac.signal,
+      onDownload: (percent) => {
+        if ($('out').classList.contains('browserDownload')) $('out').textContent = t('browserDownload', percent);
+      },
+      onReady: () => run(),
+    });
     if (seq !== state.seq) return;
-    state.result = r.text;
-    state.detected = state.from === 'auto' ? r.src : '';
-    if (r.text && !state.pairUsed) {
-      state.pairUsed = true;
-      savePrefs();
+    if (r.by === 'google') {
+      state.last = { ...r, source: text, from: state.from };
+      chrome.storage.session.set({ last: state.last }).catch(() => {});
     }
-    setOut(r.text);
-    $('btnCopy').disabled = !r.text;
+    show(r);
   } catch (e) {
     if (seq !== state.seq || (e && e.name === 'AbortError')) return;
-    state.result = '';
-    setOut(errorText(e), 'error');
-    $('btnCopy').disabled = true;
+    showProblem(e);
+    updateDetected();
   } finally {
     clearTimeout(pending);
   }
-  updateDetected();
 }
 
 // ------------------------------------------------------------------ voice typing
@@ -225,10 +267,11 @@ function stopVoice() {
   if (voice.rec) voice.rec.stop();
 }
 
-function schedule(ms = 400) {
+/** Translates once the user stops for `ms`. */
+function schedule(ms = 600) {
   clearTimeout(state.timer);
   $('btnClear').hidden = !$('src').value;
-  state.timer = setTimeout(run, ms);
+  state.timer = setTimeout(run, waitBefore(ms));
 }
 
 function bind() {
@@ -295,15 +338,16 @@ async function init() {
     .slice(0, MAX_RECENTS);
   $('from').value = state.from;
   $('to').value = state.to;
-  // Text from "Show translation" (pages without the popover), or the last text typed
-  const { pending, lastText } = await chrome.storage.session.get(['pending', 'lastText']);
+  // Text from "Show translation" (when the popover can't be used), or the last text typed
+  const { pending, lastText, last } = await chrome.storage.session.get(['pending', 'lastText', 'last']);
   if (pending) await chrome.storage.session.remove('pending');
-  const text = pending || lastText || '';
+  const text = pending ? pending.text : lastText || '';
+  state.last = last || null;
   $('src').value = text;
   $('btnMic').hidden = !Recognition;
   bind();
-  // "Show translation" always uses the default languages, like the box on the page
-  if (pending) setPair('auto', defaultTo, { translateNow: false });
+  // "Show translation" uses the default languages, or the one that was chosen in the box on the page
+  if (pending) setPair('auto', pending.to || defaultTo, { translateNow: false });
   renderRecents();
   updateMic();
   updateDetected();

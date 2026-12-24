@@ -1,6 +1,7 @@
 // Service worker: "Show translation" context-menu item, translations for the in-page popover, and
 // opening the popup with the selected text when the page doesn't allow the popover.
-import { translate, errorText } from './lib/translate.js';
+import { errorText } from './lib/translate.js';
+import { translateText } from './lib/engines.js';
 import { targetFor, normalizeLang, languageList, languageName } from './lib/languages.js';
 import { t, i18nReady } from './lib/i18n.js';
 
@@ -29,8 +30,18 @@ async function handle(msg) {
     }
     case 'translate': {
       const to = normalizeLang(msg.to) || defaultTarget();
-      const r = await translate(msg.text, { from: msg.from || 'auto', to });
-      return { ok: true, ...r, srcName: r.src ? languageName(r.src, uiLang()) : '' };
+      try {
+        const r = await translateText(msg.text, { from: msg.from || 'auto', to });
+        return {
+          ok: true, ...r, srcName: r.src ? languageName(r.src, uiLang()) : '',
+          credits: t(r.by === 'browser' ? 'poweredByBrowser' : 'poweredBy'),
+        };
+      } catch (e) {
+        // Google refuses: the popup takes over, because the browser's translator doesn't work in service workers
+        if (!['errRateLimit', 'errService', 'browserClick'].includes(e.code)) throw e;
+        await openPopupWith(msg.text, to);
+        return { ok: false, moved: true };
+      }
     }
     default:
       return { ok: false };
@@ -54,9 +65,9 @@ async function setupMenus() {
 chrome.runtime.onInstalled.addListener(setupMenus);
 chrome.runtime.onStartup.addListener(setupMenus);
 
-/** Opens the translator with the text already filled in (for pages where the popover can't be shown). */
-async function openPopupWith(text) {
-  await chrome.storage.session.set({ pending: text });
+/** Opens the translator with the text already filled in (when the popover can't be used). */
+async function openPopupWith(text, to = defaultTarget()) {
+  await chrome.storage.session.set({ pending: { text, to } });
   try {
     await chrome.action.openPopup();
     return 'popup';

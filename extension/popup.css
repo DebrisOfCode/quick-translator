@@ -106,9 +106,23 @@ textarea, .out {
 }
 textarea:focus { outline: none; }
 .out { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
-.out.empty, .out.loading { color: var(--muted); }
+.out.empty, .out.loading, .out.waiting { color: var(--muted); }
 .out.loading { font-style: italic; }
 .out.error { color: var(--err); font-size: 13.5px; }
+.out .btn {
+  display: block;
+  margin-top: 12px;
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.out .btn:hover { border-color: var(--primary); }
+.out .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
 .pane-foot { display: flex; align-items: center; gap: 6px; min-height: 36px; padding: 2px 4px 2px 12px; }
 /* with the microphone button first, the footer starts closer to the edge */
 .pane-foot:has(> .mic:not([hidden])) { padding-left: 4px; }
@@ -123,5 +137,5 @@ textarea:focus { outline: none; }
 .hint.voice { color: var(--err); }
 .hint { flex: 1; min-width: 0; color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
-.credits { padding: 0 12px 8px; color: var(--muted); font-size: 11px; text-align: right; }
+.credits { min-height: 24px; padding: 0 12px 8px; color: var(--muted); font-size: 11px; text-align: right; }
 .out.stale { opacity: .55; }

@@ -113,12 +113,17 @@
       r = { ok: false, error: (e && e.message) || 'error' };
     }
     if (id !== request || !host) return;
+    if (r && r.moved) { // the translation goes on in the popup
+      close();
+      return;
+    }
     if (r && r.ok) {
       current.result = r.text;
       body.className = 'body';
       body.textContent = r.text;
       src.textContent = r.srcName || '';
       src.hidden = !r.srcName;
+      root.querySelector('.foot').textContent = r.credits;
     } else {
       current.result = '';
       body.className = 'body error';

@@ -10,8 +10,9 @@ export const LANGS = [
   'tg', 'ta', 'tt', 'te', 'th', 'ti', 'ts', 'tr', 'tk', 'ak', 'uk', 'ur', 'ug', 'uz', 'vi', 'cy', 'xh', 'yi', 'yo', 'zu',
 ];
 
-// Service codes -> BCP 47 codes for Intl.DisplayNames
-const DISPLAY_CODE = { 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant', gom: 'kok', lus: 'lus', tl: 'fil' };
+// Service codes -> BCP 47 codes, for the browser (Intl.DisplayNames, Translator)
+const TAGS = { 'zh-CN': 'zh-Hans', 'zh-TW': 'zh-Hant', gom: 'kok', lus: 'lus', tl: 'fil' };
+export const tagOf = (code) => TAGS[code] || code;
 // Legacy codes returned by the service
 const ALIASES = { iw: 'he', jw: 'jv', 'zh': 'zh-CN', 'zh-cn': 'zh-CN', 'zh-tw': 'zh-TW', fil: 'tl', nb: 'no', nn: 'no' };
 
@@ -44,7 +45,7 @@ export function languageName(code, uiLanguage = 'en') {
   let name = code;
   try {
     const dn = new Intl.DisplayNames([uiLanguage, 'en'], { type: 'language', fallback: 'none' });
-    const n = dn.of(DISPLAY_CODE[code] || code);
+    const n = dn.of(tagOf(code));
     if (n) name = n.charAt(0).toLocaleUpperCase(uiLanguage) + n.slice(1);
   } catch { /* code not recognized by Intl */ }
   namesCache.set(key, name);

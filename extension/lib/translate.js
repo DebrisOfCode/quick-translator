@@ -6,14 +6,33 @@ import { t } from './i18n.js';
 export const ENDPOINT = 'https://translate.googleapis.com/translate_a/single';
 export const MAX_CHUNK = 4500;
 export const MAX_TEXT = 30000;
+const APART = 2000; // ms between two requests while the user is typing: the service refuses too many
+const REMEMBERED = 500; // pieces of text
 
-/** Error with a code to be translated in the UI (errNetwork, errRateLimit, errService, errTooLong). */
+/** Error with a code to be translated in the UI (see errorText). */
 export class TranslateError extends Error {
-  constructor(code, detail = '') {
-    super(detail ? `${code}: ${detail}` : code);
+  constructor(code, detail = '', retryAfter = 0) {
+    super(detail === '' ? code : `${code}: ${detail}`);
     this.code = code;
     this.detail = String(detail);
+    this.retryAfter = retryAfter; // seconds, when the service asks to wait
   }
+}
+
+let lastRequest = -Infinity;
+
+/** How long to wait before translating what is being typed: `ms`, or more if the last request was just sent. */
+export const waitBefore = (ms) => Math.max(ms, lastRequest + APART - Date.now());
+
+const memory = new Map();
+
+/** Runs `make` only if its result isn't among the last ones: in a long text, only what changed is sent again. */
+export async function remembered(key, make) {
+  const r = memory.get(key) || await make();
+  memory.delete(key); // back among the most recent ones
+  memory.set(key, r);
+  if (memory.size > REMEMBERED) memory.delete(memory.keys().next().value);
+  return r;
 }
 
 /**
@@ -56,6 +75,7 @@ export function parseResponse(json) {
 
 async function requestChunk(chunk, from, to, fetchImpl, signal) {
   const params = new URLSearchParams({ client: 'gtx', sl: from || 'auto', tl: to, dt: 't', dj: '1', ie: 'UTF-8', oe: 'UTF-8' });
+  lastRequest = Date.now();
   let res;
   try {
     res = await fetchImpl(`${ENDPOINT}?${params}`, {
@@ -63,17 +83,40 @@ async function requestChunk(chunk, from, to, fetchImpl, signal) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
       body: new URLSearchParams({ q: chunk }).toString(),
       credentials: 'omit',
+      redirect: 'manual',
       signal,
     });
   } catch (e) {
     if (e && e.name === 'AbortError') throw e;
     throw new TranslateError('errNetwork', e && e.message);
   }
-  if (res.status === 429) throw new TranslateError('errRateLimit', '429');
+  // Too many requests: the answer is 429, or a redirect to a page that asks for a CAPTCHA
+  if (res.status === 429 || res.type === 'opaqueredirect') {
+    throw new TranslateError('errRateLimit', res.status, Number(res.headers?.get('Retry-After')) || 0);
+  }
   if (!res.ok) throw new TranslateError('errService', `HTTP ${res.status}`);
   let json;
   try { json = await res.json(); } catch { throw new TranslateError('errService', 'invalid JSON'); }
   return parseResponse(json);
+}
+
+/** Translates the pieces of a text in order. The blank space around each one is kept as in the original. */
+export async function inPieces(pieces, translatePiece) {
+  const parts = [];
+  let src = '';
+  for (const piece of pieces) {
+    const lead = /^\s*/.exec(piece)[0];
+    const trail = piece.slice(lead.length).match(/\s*$/)[0];
+    const core = piece.slice(lead.length, piece.length - trail.length);
+    if (!core) {
+      parts.push(piece);
+      continue;
+    }
+    const r = await translatePiece(core);
+    if (!src && r.src) src = r.src;
+    parts.push(lead + r.text.trim() + trail);
+  }
+  return { text: parts.join(''), src };
 }
 
 /**
@@ -84,22 +127,9 @@ export async function translate(text, { from = 'auto', to = 'en', fetchImpl = gl
   const src = String(text ?? '');
   if (!src.trim()) return { text: '', src: from === 'auto' ? '' : from, to };
   if (src.length > MAX_TEXT) throw new TranslateError('errTooLong', String(MAX_TEXT));
-  const parts = [];
-  let detected = '';
-  for (const chunk of splitText(src)) {
-    // Leading/trailing whitespace and blank lines are kept as in the original (the service strips them)
-    const lead = /^\s*/.exec(chunk)[0];
-    const trail = chunk.slice(lead.length).match(/\s*$/)[0];
-    const core = chunk.slice(lead.length, chunk.length - trail.length);
-    if (!core) {
-      parts.push(chunk);
-      continue;
-    }
-    const r = await requestChunk(core, from, to, fetchImpl, signal);
-    if (!detected && r.src) detected = r.src;
-    parts.push(lead + r.text.trim() + trail);
-  }
-  return { text: parts.join(''), src: from === 'auto' ? detected : from, to };
+  const r = await inPieces(splitText(src), (chunk) => remembered(`google ${from}>${to} ${chunk}`,
+    () => requestChunk(chunk, from, to, fetchImpl, signal)));
+  return { text: r.text, src: from === 'auto' ? r.src : from, to };
 }
 
 /** Link to the Google Translate page with the same text and languages. */
@@ -114,6 +144,8 @@ export function errorText(e) {
     case 'errService': return t('errService', e.detail || '');
     case 'errTooLong': return t('errTooLong', e.detail || '');
     case 'errRateLimit': return t('errRateLimit');
+    case 'browserDownload': return t('browserDownload', e.detail);
+    case 'browserClick': return t('browserClick');
     default: return t('errNetwork');
   }
 }

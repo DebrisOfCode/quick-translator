@@ -21,6 +21,13 @@ for translating text without leaving the page.
   language picked in the box applies to that box only. On pages where extensions can't add anything (browser
   pages, the extension store, PDFs), the translator opens instead, with the selected text already filled in and
   the default languages selected.
+- **When Google refuses**: its free service accepts a limited number of requests. The extension sends as few as it
+  can, and when Google refuses anyway, or can't be reached, the translator built into the browser (Edge 148+,
+  Chrome 138+) takes over; the line at the bottom says who translated. The first time, the browser downloads what
+  it needs for each pair of languages. It may mistake the language of just a few words: if so, choose it in the menu
+  on the left. Google is asked again after a while: from 30 seconds to 5 minutes, or later if it says so. In older
+  browsers the translation resumes by itself as soon as Google accepts it. From the box on the page, the
+  translation goes on in the popup.
 - **Languages**: the interface is in English, Italian, Spanish, French and German; any other browser language
   falls back to English. More than 130 languages can be translated.
 
@@ -38,9 +45,10 @@ To update, replace the files in that folder and press **Reload** on the extensio
 ## Privacy
 
 Translations are made by **Google Translate**: the text you translate (and only that text) is sent to
-`translate.googleapis.com`. The extension has no access to the pages you visit until you choose
-*Show translation* (it uses the `activeTab` permission, valid only for that tab and that click). The chosen
-languages and the last text typed in the popup are stored in the browser's extension storage.
+`translate.googleapis.com`. When the browser's own translator is used instead, the text stays on your computer.
+The extension has no access to the pages you visit until you choose *Show translation* (it uses the `activeTab`
+permission, valid only for that tab and that click). The chosen languages are stored in the browser's extension
+storage; the last text typed in the popup, with its translation, is kept there only until you close the browser.
 
 Voice typing uses the browser's built-in speech recognition (the Web Speech API): while the microphone
 button is on, the browser sends the audio to its speech service (Google's in Chrome, Microsoft's in Edge) and
@@ -63,16 +71,17 @@ English (`en`) is the default and the fallback for missing languages and missing
 To add a language, copy `extension/_locales/en/messages.json` to `extension/_locales/<code>/messages.json`
 (for example `pt_BR`), translate the `message` values and keep the placeholders (`$1`, `$2`).
 `npm run test:unit` checks that every language has the same keys and placeholders as English, and
-`npm run test:e2e` loads the extension in Edge with several interface languages.
+`npm run test:e2e` loads the extension in Chromium with several interface languages.
 
 ## Development
 
-Requirements: **Node.js 22+**; the end-to-end test also needs **Microsoft Edge** (set `EDGE_PATH` if it is not in
-the default Windows location) and `openssl`. There are no npm dependencies.
+Requirements: **Node.js 22+**; the end-to-end test also needs `openssl` and a plain **Chromium**
+(`npx playwright install chromium`, or set `BROWSER_PATH`). It never runs in Microsoft Edge, where a new profile
+signs in with the Windows account by itself. There are no npm dependencies.
 
 ```
-npm run test:unit   # text splitting, service responses, errors, languages, translations of the interface
-npm run test:e2e    # headless Edge with a simulated translation service: popup, voice typing, page box, fallback, languages
+npm run test:unit   # requests, service responses, errors, the browser's translator, languages, translations of the interface
+npm run test:e2e    # headless Chromium with a simulated translation service: popup, refusals, voice typing, page box, languages
 npm run icons       # regenerates the icons
 ```
 
